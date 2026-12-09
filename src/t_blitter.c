@@ -229,6 +229,117 @@ static void group(const char *name, int n, int desc, int fill, int use_a)
         pass(name, "%d blits agree with the model", n);
 }
 
+/* ---- line mode ----
+ *
+ * The model is the stepping the HRM describes and WinUAE implements
+ * (blitter.cpp, the line procedures): the accumulator starts at
+ * 4*dmin - 2*dmaj with SIGN set if that is negative; at each pixel the
+ * word at C's address, with A's one pixel at the current x, is written to
+ * D through the minterm; then the major axis steps, and the minor axis
+ * steps only if SIGN was clear, the accumulator adding AMOD (4*dmin -
+ * 4*dmaj) when SIGN was clear and BMOD (4*dmin) when it was set; SIGN is
+ * recomputed from the new accumulator. SUD set means x is the major axis;
+ * AUL is the major direction (1 left or up), SUL the minor one. With SING
+ * only the first pixel on each line is drawn. dmaj + 1 pixels. */
+#define LROW 16                         /* bytes a row: 128 pixels */
+#define LROWS 64
+
+struct line { int x0, y0, x1, y1, sing, xor_; };
+
+static void line_model(uint16_t *m, const struct line *l)
+{
+    int dx = l->x1 - l->x0, dy = l->y1 - l->y0;
+    int adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+    int xmaj = adx >= ady;
+    int dmaj = xmaj ? adx : ady, dmin = xmaj ? ady : adx;
+    int acc = 4 * dmin - 2 * dmaj, sign = acc < 0;
+    int x = l->x0, y = l->y0, onedot = 0;
+    for (int i = 0; i <= dmaj; i++) {
+        if (!l->sing || !onedot) {
+            uint16_t *w = &m[y * (LROW / 2) + x / 16];
+            uint16_t a = (uint16_t)(0x8000 >> (x & 15));
+            *w = l->xor_ ? (uint16_t)(*w ^ a) : (uint16_t)(*w | a);
+        }
+        onedot = 1;
+        int ystep = 0;
+        if (xmaj) {
+            x += dx < 0 ? -1 : 1;
+            if (!sign) { ystep = dy < 0 ? -1 : 1; }
+        } else {
+            ystep = dy < 0 ? -1 : 1;
+            if (!sign) x += dx < 0 ? -1 : 1;
+        }
+        if (ystep) { y += ystep; onedot = 0; }
+        acc += sign ? 4 * dmin : 4 * dmin - 4 * dmaj;
+        acc = (int16_t)acc;
+        sign = acc < 0;
+    }
+}
+
+static void line_chip(uint16_t *buf, const struct line *l)
+{
+    int dx = l->x1 - l->x0, dy = l->y1 - l->y0;
+    int adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+    int xmaj = adx >= ady;
+    int dmaj = xmaj ? adx : ady, dmin = xmaj ? ady : adx;
+    int acc = 4 * dmin - 2 * dmaj;
+    int sud = xmaj, aul = xmaj ? dx < 0 : dy < 0, sul = xmaj ? dy < 0 : dx < 0;
+    uint16_t *start = &buf[l->y0 * (LROW / 2) + l->x0 / 16];
+    wait_blit();
+    wr16(BLTCON0, (uint16_t)(((l->x0 & 15) << 12) | 0x0B00 | (l->xor_ ? 0x4A : 0xCA)));
+    wr16(BLTCON1, (uint16_t)(((acc < 0) << 6) | (sud << 4) | (sul << 3) | (aul << 2) |
+                             (l->sing << 1) | 1));
+    wr16(BLTADAT, 0x8000);
+    wr16(BLTBDAT, 0xFFFF);
+    wr16(BLTAFWM, 0xFFFF);
+    wr16(BLTALWM, 0xFFFF);
+    wr16(BLTAPT + 2, (uint16_t)acc);
+    wr16(BLTAPT, 0);
+    wr16(BLTAMOD, (uint16_t)(4 * dmin - 4 * dmaj));
+    wr16(BLTBMOD, (uint16_t)(4 * dmin));
+    wr16(BLTCMOD, LROW);
+    wr16(BLTDMOD, LROW);
+    wrptr(BLTCPT, start);
+    wrptr(BLTDPT, start);
+    wr16(BLTSIZE, (uint16_t)(((dmaj + 1) << 6) | 2));
+    wait_blit();
+}
+
+static void t_lines(uint16_t *buf, uint16_t *mdl)
+{
+    const char *name[4] = { "blit.line", "blit.line.sing", "blit.line.xor", "blit.line.xor.sing" };
+    for (int kind = 0; kind < 4; kind++) {
+        int fails = 0;
+        char first[120] = "";
+        for (int k = 0; k < 64; k++) {
+            struct line l;
+            l.x0 = 8 + (int)(rnd() % 112); l.y0 = 4 + (int)(rnd() % 56);
+            l.x1 = 8 + (int)(rnd() % 112); l.y1 = 4 + (int)(rnd() % 56);
+            if (k < 8) {                /* the eight octants, and flat and steep */
+                l.x0 = 64; l.y0 = 32;
+                l.x1 = 64 + ((k & 1) ? -1 : 1) * ((k & 2) ? 30 : 10);
+                l.y1 = 32 + ((k & 4) ? -1 : 1) * ((k & 2) ? 10 : 30);
+            }
+            l.sing = kind & 1;
+            l.xor_ = kind >> 1;
+            for (int i = 0; i < LROWS * LROW / 2; i++)
+                buf[i] = mdl[i] = (uint16_t)(rnd() & rnd() & rnd());
+            line_model(mdl, &l);
+            line_chip(buf, &l);
+            int bad = -1;
+            for (int i = 0; i < LROWS * LROW / 2 && bad < 0; i++)
+                if (buf[i] != mdl[i]) bad = i;
+            if (bad >= 0 && !fails++)
+                snprintf(first, sizeof first, "(%d,%d)-(%d,%d): row %d word %d is $%04x, $%04x expected",
+                         l.x0, l.y0, l.x1, l.y1, bad / (LROW / 2), bad % (LROW / 2), buf[bad], mdl[bad]);
+        }
+        if (fails)
+            fail(name[kind], "%d of 64 lines differ from the model; first %s", fails, first);
+        else
+            pass(name[kind], "64 lines, every octant, agree with the model");
+    }
+}
+
 void t_blitter(void)
 {
     chip_reset();
@@ -260,6 +371,12 @@ void t_blitter(void)
     group("blit.adat", 32, 0, 0, 0);
     group("blit.fill.incl", 48, 1, 1, 1);
     group("blit.fill.excl", 48, 1, 2, 1);
+    {
+        uint16_t *lb = chip_alloc(LROWS * LROW);
+        static uint16_t lm[LROWS * LROW / 2];
+        if (lb)
+            t_lines(lb, lm);
+    }
 
     /* How long a blit takes is measured, not checked: the HRM gives the
      * cycles per word for each channel combination with no other DMA,
