@@ -1,0 +1,192 @@
+/*
+ * t_collide.c -- where the playfield is, found with a sprite.
+ *
+ * CLXDAT is the one thing a program can read that depends on where
+ * pixels are shown: it says whether a sprite pixel and a playfield
+ * pixel were shown at the same place. So a playfield with one set pixel
+ * and a sprite moved across it finds the sprite position the pixel is
+ * at -- the playfield's horizontal position, measured in the chip.
+ *
+ * The sprite's position is the beam's (HSTART, in lores pixels), so this
+ * measures what DDFSTRT, BPLCON1 and AGA's fetch modes do to the
+ * playfield. The absolute offset is reported as a measurement (the
+ * reference is a real machine); the differences the HRM gives -- a
+ * BPLCON1 scroll moves the playfield right by that many pixels, DDFSTRT
+ * eight colour clocks earlier moves it sixteen lores pixels left, hires
+ * at DDFSTRT $3C sits where lores at $38 does -- are checked.
+ */
+#include <stdio.h>
+#include <string.h>
+#include "acct.h"
+
+#define PLANE_BYTES (64 * 300)
+#define COLUMN      100          /* the set pixel, in lores pixels */
+#define SPR_LINES   4
+#define VSTART      0x40             /* inside the window, off its first line */
+
+static uint8_t  *plane;
+static uint16_t *spr, *nullspr, *list;
+
+static void set_sprite(unsigned x, uint16_t data)
+{
+    unsigned vstop = VSTART + SPR_LINES;
+    spr[0] = (uint16_t)((VSTART << 8) | ((x >> 1) & 0xFF));
+    spr[1] = (uint16_t)((vstop << 8) | (x & 1));
+    for (int i = 0; i < SPR_LINES; i++) {
+        spr[2 + 2 * i] = data;
+        spr[3 + 2 * i] = 0;
+    }
+    spr[2 + 2 * SPR_LINES] = 0;
+    spr[3 + 2 * SPR_LINES] = 0;
+}
+
+/* Every CLXDAT bit seen during a search, for the report when nothing
+ * matched. */
+static uint16_t seen;
+
+/* Whether a frame with the sprite at x collides. */
+static int hit(unsigned x, uint16_t data)
+{
+    set_sprite(x, data);
+    wait_frame();
+    (void)rd16(CLXDAT);              /* reading clears it */
+    wait_frame();
+    uint16_t c = rd16(CLXDAT);
+    seen |= c & 0x7FFF;
+    return !!(c & 0x0002);           /* odd bitplanes vs sprite 0 */
+}
+
+struct pf {
+    const char *name;
+    uint16_t bplcon0, fmode, ddfstrt, ddfstop, bplcon1;
+    unsigned shift;                  /* playfield pixels a lores pixel: 0, 1, 2 */
+};
+
+/* The playfield's offset: the sprite x the pixel collides at, less where
+ * the standard display puts lores pixel COLUMN ($81 + COLUMN). Returns
+ * 1000 if no position collides. */
+static int locate(const struct pf *c)
+{
+    uint32_t pa = (uint32_t)plane;
+    uint16_t *p = list;
+    *p++ = BPL1PT;     *p++ = (uint16_t)(pa >> 16);
+    *p++ = BPL1PT + 2; *p++ = (uint16_t)pa;
+    for (int s = 0; s < 8; s++) {
+        uint32_t sa = (uint32_t)(s ? nullspr : spr);
+        *p++ = (uint16_t)(SPR0PT + 4 * s);     *p++ = (uint16_t)(sa >> 16);
+        *p++ = (uint16_t)(SPR0PT + 4 * s + 2); *p++ = (uint16_t)sa;
+    }
+    /* every line the sprite covers starts again at the plane's first
+     * row, before its fetch begins, so each shows the pixel whatever a
+     * line's fetch comes to in this mode */
+    for (int y = VSTART; y < VSTART + SPR_LINES; y++) {
+        *p++ = (uint16_t)((y << 8) | 0x05); *p++ = 0xFFFE;    /* WAIT y, $04 */
+        *p++ = BPL1PT;     *p++ = (uint16_t)(pa >> 16);
+        *p++ = BPL1PT + 2; *p++ = (uint16_t)pa;
+    }
+    *p++ = 0xFFFF; *p++ = 0xFFFE;
+
+    /* the pixel: column COLUMN of the plane's first row, in this
+     * resolution's pixels */
+    memset(plane, 0, PLANE_BYTES);
+    unsigned col = COLUMN << c->shift;
+    plane[col / 8] = (uint8_t)(0x80 >> (col % 8));
+
+    wr16(DMACON, DMAF_COPPER | DMAF_RASTER | DMAF_SPRITE);
+    if (mach.aga)
+        wr16(FMODE, c->fmode);
+    wr16(DIWSTRT, (VSTART << 8) | 0x81);
+    wr16(DIWSTOP, 0x2CC1);
+    wr16(DDFSTRT, c->ddfstrt);
+    wr16(DDFSTOP, c->ddfstop);
+    wr16(BPLCON0, c->bplcon0);
+    wr16(BPLCON1, c->bplcon1);
+    wr16(BPLCON2, 0x0024);
+    wr16(BPL1MOD, 0);
+    wr16(CLXCON, 0x0041);            /* plane 1 enabled, matching on 1 */
+    wr16(COLOR00 + 2, 0xFFF);
+    wr16(COLOR00 + 34, 0xF00);
+    wrptr(COP1LC, list);
+    wait_frame();
+    wr16(DMACON, DMAF_SETCLR | DMAF_COPPER | DMAF_RASTER | DMAF_SPRITE);
+
+    int base = 0x81 + COLUMN, found = 1000;
+    seen = 0;
+    /* coarse: a sixteen-pixel sprite every sixteen pixels; then each of
+     * the sixteen positions the first hit covers -- x to x + 15 -- with
+     * one pixel */
+    for (int x = base - 96; x <= base + 96 && found == 1000; x += 16) {
+        if (!hit((unsigned)x, 0xFFFF))
+            continue;
+        for (int f = x; f <= x + 15; f++)
+            if (hit((unsigned)f, 0x8000)) {
+                found = f - base;
+                break;
+            }
+    }
+    wr16(DMACON, DMAF_COPPER | DMAF_RASTER | DMAF_SPRITE);
+    wr16(BPLCON0, 0x0200);
+    if (mach.aga)
+        wr16(FMODE, 0);
+    char name[48];
+    snprintf(name, sizeof name, "collide.%s", c->name);
+    if (found == 1000)
+        fail(name, "no sprite position collides with the playfield pixel (CLXDAT bits seen $%04x)",
+             seen);
+    else
+        meas(name, "playfield pixel %u is at sprite x $%03x: offset %+d", COLUMN,
+             (unsigned)(base + found), found);
+    return found;
+}
+
+void t_collide(void)
+{
+    chip_reset();
+    plane = chip_alloc(PLANE_BYTES);
+    spr = chip_alloc(4 * (SPR_LINES + 2) * 2);
+    nullspr = chip_alloc(16);
+    list = chip_alloc(256);
+    if (!list) {
+        fail("collide", "no chip RAM");
+        return;
+    }
+
+    static const struct pf lores = { "lores", 0x1200, 0, 0x38, 0xD0, 0x0000, 0 };
+    static const struct pf lores_s5 = { "lores.scroll5", 0x1200, 0, 0x38, 0xD0, 0x0005, 0 };
+    static const struct pf lores_30 = { "lores.ddf30", 0x1200, 0, 0x30, 0xD0, 0x0000, 0 };
+    static const struct pf hires = { "hires", 0x9200, 0, 0x3C, 0xD4, 0x0000, 1 };
+
+    int o_lo = locate(&lores);
+    int o_s5 = locate(&lores_s5);
+    int o_30 = locate(&lores_30);
+    int o_hi = locate(&hires);
+    if (o_lo != 1000 && o_s5 != 1000)
+        check(o_s5 - o_lo == 5, "collide.scroll", "BPLCON1 PF1 scroll 5 moved the playfield %+d, +5 expected",
+              o_s5 - o_lo);
+    if (o_lo != 1000 && o_30 != 1000)
+        check(o_30 - o_lo == -16, "collide.ddfstrt",
+              "DDFSTRT $30 against $38 moved the playfield %+d, -16 expected", o_30 - o_lo);
+    if (o_lo != 1000 && o_hi != 1000)
+        check(o_hi == o_lo, "collide.hires", "hires at DDFSTRT $3C is at %+d, lores at $38 at %+d: the same expected",
+              o_hi, o_lo);
+
+    if (!mach.aga)
+        return;
+    /* AGA's fetch modes: how far each puts the playfield is what the
+     * reference machine says. */
+    static const struct pf aga[] = {
+        { "lores.fm1",        0x1200, 1, 0x38, 0xD0, 0x0000, 0 },
+        { "lores.fm3",        0x1200, 3, 0x38, 0xD0, 0x0000, 0 },
+        { "hires.fm3",        0x9200, 3, 0x38, 0xD0, 0x0000, 1 },
+        { "lores.fm1.ddf28",  0x1200, 1, 0x28, 0xC0, 0x0000, 0 },
+        { "lores.fm3.scroll16", 0x1200, 3, 0x38, 0xD0, 0x0400, 0 },
+        { "shres.fm3",        0x1240, 3, 0x38, 0xD0, 0x0000, 2 },
+    };
+    int o[6];
+    for (int i = 0; i < 6; i++)
+        o[i] = locate(&aga[i]);
+    if (o[1] != 1000 && o[4] != 1000)
+        check(o[4] - o[1] == 16, "collide.fm3.scroll",
+              "AGA PF1H bit 6 (BPLCON1 $0400) moved an FMODE 3 playfield %+d, +16 expected",
+              o[4] - o[1]);
+}

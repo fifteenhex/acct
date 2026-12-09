@@ -1,0 +1,109 @@
+/*
+ * t_beam.c -- the chip identities and the beam counters.
+ */
+#include "acct.h"
+
+void t_ident(void)
+{
+    info("ident", "Agnus/Alice ID $%02x (%s), DENISEID $%02x, %s chipset",
+         mach.agnus_id, mach.pal ? "PAL" : "NTSC", mach.denise_id,
+         mach.aga ? "AGA" : mach.ecs_agnus ? "ECS" : "OCS");
+
+    /* HRM appendix C: OCS Agnus $00/$10, ECS $20/$30; Alice (AGA)
+     * $22/$23 PAL, $32/$33 NTSC. Bit 4 is NTSC. */
+    static const unsigned known[] = { 0x00, 0x10, 0x20, 0x30, 0x22, 0x23, 0x32, 0x33 };
+    int ok = 0;
+    for (unsigned i = 0; i < sizeof known / sizeof known[0]; i++)
+        ok |= mach.agnus_id == known[i];
+    check(ok, "ident.agnus", "VPOSR bits 14..8 = $%02x, one of the documented IDs",
+          mach.agnus_id);
+
+    /* DENISEID reads $F8 on Lisa and $FC on ECS Denise; OCS Denise does
+     * not drive it, so it reads whatever the bus held. Read it 16 times. */
+    int stable = 1;
+    for (int i = 0; i < 16; i++)
+        stable &= (rd16(DENISEID) & 0xFF) == mach.denise_id;
+    if (mach.aga)
+        check(stable && mach.denise_id == 0xF8, "ident.lisa",
+              "DENISEID = $%02x on an AGA machine, $F8 expected, %s",
+              mach.denise_id, stable ? "stable" : "unstable");
+    else
+        info("ident.denise", "DENISEID $%02x, %s", mach.denise_id,
+             stable ? "stable (ECS Denise reads $FC)" : "unstable (an OCS Denise)");
+}
+
+void t_beam(void)
+{
+    /* The last line and the last colour clock: frames of the beam,
+     * the largest of each. A line is 227 colour clocks, H 0..$E2; NTSC
+     * lines alternate 227 and 228, so its last is $E3.
+     *
+     * How many lines a NON-interlaced frame has is measured, not
+     * checked: the long field is 313 lines PAL (263 NTSC) and the short
+     * one 312 (262), and the references disagree on which a display
+     * without LACE gets with LOF set -- WinUAE ends every frame at
+     * 312 + LOF, amigachips at 312 unless interlaced. A real machine's
+     * figure settles it. */
+    /* twenty frames, because a polling loop is several colour clocks
+     * long and catches the last one of a line only now and then */
+    unsigned maxv = 0, maxh = 0, wraps = 0, lastv = beam_v(beam());
+    while (wraps < 20) {
+        uint32_t b = beam();
+        unsigned v = beam_v(b), h = beam_h(b);
+        if (v < lastv)
+            wraps++;
+        lastv = v;
+        if (v > maxv) maxv = v;
+        if (h > maxh) maxh = h;
+    }
+    meas("beam.lines", "a frame without LACE is %u lines, LOF %u", maxv + 1,
+         !!(rd16(VPOSR) & 0x8000));
+    check(maxh == (mach.pal ? 0xE2u : 0xE3u), "beam.hmax",
+          "last colour clock $%02x, $%02x expected", maxh, mach.pal ? 0xE2u : 0xE3u);
+
+    /* The vertical blank interrupt is requested at line 0. */
+    wait_line(100);
+    wr16(INTREQ, INTF_VERTB);
+    while (!(rd16(INTREQR) & INTF_VERTB))
+        ;
+    uint32_t b = beam();
+    check(beam_v(b) == 0, "beam.vertb", "VERTB seen at line %u, colour clock $%02x; line 0 expected",
+          beam_v(b), beam_h(b));
+
+    /* LOF: set in every frame without interlace; with BPLCON0's LACE it
+     * alternates and the short frame is a line shorter. */
+    unsigned lof_clear = 0;
+    for (int i = 0; i < 4; i++) {
+        wait_frame();
+        lof_clear += !(rd16(VPOSR) & 0x8000);
+    }
+    check(lof_clear == 0, "beam.lof", "without LACE, LOF clear in %u of 4 frames, 0 expected",
+          lof_clear);
+
+    wr16(BPLCON0, 0x0204);
+    wait_frame();
+    wait_frame();
+    /* four whole frames back to back: LOF read at each one's line 0,
+     * the length counted to the next line 0 */
+    unsigned seq = 0, len[4];
+    for (int i = 0; i < 4; i++) {
+        unsigned lof = !!(rd16(VPOSR) & 0x8000), mv = 0, v;
+        seq = (seq << 1) | lof;
+        while (beam_v(beam()) < 200)
+            ;
+        while ((v = beam_v(beam())) != 0)
+            if (v > mv) mv = v;
+        len[i] = mv + 1;
+    }
+    wr16(BPLCON0, 0x0200);
+    int alt = seq == 0x5 || seq == 0xA;
+    check(alt, "beam.lace.lof", "with LACE, LOF over 4 frames %u%u%u%u, alternating expected",
+          seq >> 3 & 1, seq >> 2 & 1, seq >> 1 & 1, seq & 1);
+    int lens_ok = 1;
+    for (int i = 0; i < 4; i++) {
+        unsigned lof = seq >> (3 - i) & 1;
+        lens_ok &= len[i] == (lof ? mach.lines : mach.lines - 1);
+    }
+    check(lens_ok, "beam.lace.lines", "with LACE, frames of %u %u %u %u lines; %u long, %u short expected",
+          len[0], len[1], len[2], len[3], mach.lines, mach.lines - 1);
+}

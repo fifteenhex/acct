@@ -1,0 +1,29 @@
+name: build
+
+on: [push, pull_request]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-m68k-linux-gnu meson ninja-build python3
+      - name: Build
+        run: |
+          meson setup build --cross-file m68k-linux-gnu.txt
+          ninja -C build
+      - name: Check the disk image
+        run: |
+          test "$(stat -c %s build/acct.adf)" = 901120
+          head -c 4 build/acct.adf | od -c | grep -q 'D   O   S 001'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acct
+          path: |
+            build/acct
+            build/acct.adf
