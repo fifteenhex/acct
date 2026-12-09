@@ -391,6 +391,46 @@ void t_blitter(void)
         check(bad < 0, "blit.ecs.bigsize", "BLTSIZV/BLTSIZH, 100 words x 2: %s",
               bad < 0 ? "agrees with the model" : "differs");
     }
+    /* THE PIPELINE: the blitter reads A(n+1) before it writes D(n) (HRM,
+     * "Pipeline Register": A0 - A1 D0 A2 D1 ...). So an ascending blit
+     * whose D runs one word ahead of its A -- data moved right by a word
+     * in place, shifted or not -- reads every source word before it is
+     * overwritten. A blitter that wrote D(n) first would copy its own
+     * output: one word repeated down the buffer. */
+    {
+        static const unsigned shifts[] = { 0, 4 };
+        for (unsigned k = 0; k < 2; k++) {
+            unsigned ash = shifts[k];
+            const unsigned n = 64;
+            for (int i = 0; i < BUF_WORDS; i++)
+                src_a[i] = model[i] = (uint16_t)rnd();
+            uint16_t prev = 0;
+            for (unsigned i = 0; i < n; i++) {
+                uint16_t a = src_a[ORIGIN + i];
+                model[ORIGIN + 1 + i] = (uint16_t)((((uint32_t)prev << 16) | a) >> ash);
+                prev = a;
+            }
+            prime();
+            wr16(BLTCON0, (uint16_t)((ash << 12) | 0x09F0));
+            wr16(BLTCON1, 0);
+            wr16(BLTAFWM, 0xFFFF); wr16(BLTALWM, 0xFFFF);
+            wr16(BLTAMOD, 0); wr16(BLTDMOD, 0);
+            wrptr(BLTAPT, src_a + ORIGIN);
+            wrptr(BLTDPT, src_a + ORIGIN + 1);
+            wr16(BLTSIZE, (uint16_t)((4 << 6) | 16));
+            wait_blit();
+            int bad = -1;
+            for (int i = 0; i < BUF_WORDS && bad < 0; i++)
+                if (src_a[i] != model[i]) bad = i;
+            const char *nm = ash ? "blit.inplace.shift" : "blit.inplace";
+            if (bad < 0)
+                pass(nm, "A to D one word ahead in the same buffer, 16x4, shift %u: agrees with the model",
+                     ash);
+            else
+                fail(nm, "A to D one word ahead in the same buffer, 16x4, shift %u: word %d is $%04x, "
+                     "$%04x expected", ash, bad - ORIGIN, src_a[bad], model[bad]);
+        }
+    }
     group("blit.asc", 96, 0, 0, 1);
     group("blit.desc", 96, 1, 0, 1);
     group("blit.adat", 32, 0, 0, 0);

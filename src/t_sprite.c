@@ -271,6 +271,49 @@ void t_sprite(void)
               alone ? "already" : "not", twice ? "met" : "still not");
     }
 
+    /* ---- one sprite twice down the screen ----
+     * After its last line the sprite DMA fetches the next pair of
+     * control words, so a list can hold a second sprite: lines $60..$61,
+     * then from line $63 (HRM: the next VSTART at least a line after the
+     * last VSTOP, whose line fetches the new control words). A pixel on
+     * every line of one column, and one of the second sprite's four data
+     * words set at a time: each collides if that word is shown (with
+     * none set, nothing may). Whether a second VSTART on the first one's
+     * VSTOP line ($62) starts at all, and with which words, is measured. */
+    {
+        clear_planes();
+        for (int r = 0; r < ROWS; r++) px(0, r, 100);
+        show(0x1200, 1, 0x0041);
+        int got[2][5];
+        for (int k = 0; k < 2; k++) {
+            unsigned v2 = k ? 0x62 : 0x63;
+            for (int l = 0; l < 5; l++) {
+                uint16_t *q = spr[0];
+                unsigned x = 0x81 + 100;
+                memset(q, 0, (2 + 2 * 16 + 2) * 4 * 2);
+                *q++ = (uint16_t)((0x60 << 8) | (x >> 1)); *q++ = (uint16_t)((0x62 << 8) | (x & 1));
+                *q++ = 0; *q++ = 0;                     /* line $60: nothing */
+                *q++ = 0; *q++ = 0;                     /* line $61: nothing */
+                *q++ = (uint16_t)((v2 << 8) | (x >> 1)); *q++ = (uint16_t)(((v2 + 4) << 8) | (x & 1));
+                for (unsigned v = v2; v < v2 + 4; v++) {
+                    *q++ = (v == 0x62u + (unsigned)l) ? 0x8000 : 0; *q++ = 0;
+                }
+                got[k][l] = (frame_clx() & 0x0002) != 0;
+            }
+        }
+        /* got[k][l]: the data word for line $62 + l was set, and it collided */
+        int ok = !got[0][0] && got[0][1] && got[0][2] && got[0][3] && got[0][4];
+        check(ok, "sprite.vreuse",
+              "a second sprite in the list at VSTART $63 after VSTOP $62: no word set %s, "
+              "each of its four words shown %d%d%d%d (1111 expected)", got[0][0] ? "collides" : "nothing",
+              got[0][1], got[0][2], got[0][3], got[0][4]);
+        meas("sprite.vreuse.adjacent",
+             "the second sprite at VSTART $62, the first one's VSTOP: each of its four words shown %d%d%d%d",
+             got[1][0], got[1][1], got[1][2], got[1][3]);
+        off(0);
+        hide();
+    }
+
     /* ---- ENSP1: sprite 1 joins sprite 0's group ---- */
     clear_planes();
     for (int r = 0; r < ROWS; r++) px(0, r, 100);
