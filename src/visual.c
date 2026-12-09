@@ -168,6 +168,115 @@ static void palette256(uint16_t *list)
     wr16(BPL2MOD, 0);
 }
 
+/* ---- one row of pixels, repeated on every line ----
+ * val[c] is lores column c's colour index; plane p gets bit p of it. The
+ * modulos are -40, so every line shows the same forty bytes. */
+static void one_row(uint16_t *list, int nplanes, const uint8_t *val)
+{
+    uint16_t *q = list;
+    for (int p = 0; p < nplanes; p++) {
+        uint8_t *pl = chip_alloc(40);
+        for (int c = 0; c < 320; c++)
+            if (val[c] & (1 << p))
+                pl[c / 8] |= (uint8_t)(0x80 >> (c % 8));
+        uint32_t a = (uint32_t)pl;
+        *q++ = (uint16_t)(BPL1PT + 4 * p);     *q++ = (uint16_t)(a >> 16);
+        *q++ = (uint16_t)(BPL1PT + 4 * p + 2); *q++ = (uint16_t)a;
+    }
+    *q++ = 0xFFFF; *q++ = 0xFFFE;
+    if (mach.aga) {
+        wr16(FMODE, 0);
+        wr16(BPLCON3, 0x0C00);
+        wr16(BPLCON4, 0x0011);
+    }
+    wr16(DIWSTRT, 0x2C81);
+    wr16(DIWSTOP, 0x2CC1);
+    wr16(DDFSTRT, 0x0038);
+    wr16(DDFSTOP, 0x00D0);
+    wr16(BPLCON1, 0);
+    wr16(BPLCON2, 0x0024);
+    wr16(BPL1MOD, (uint16_t)-40);
+    wr16(BPL2MOD, (uint16_t)-40);
+}
+
+static uint8_t rowv[320];
+
+/* colour k of the sixteen: (k, 15-k, k^5), four bits each */
+static uint16_t c16(int k) { return (uint16_t)((k << 8) | ((15 - k) << 4) | ((k ^ 5) & 15)); }
+
+/* ---- 5: HAM6 ----
+ * Each group of four columns: set from the palette (index group & 15),
+ * then modify blue, red and green, each to (column & 15). */
+static void ham6(uint16_t *list)
+{
+    for (int c = 0; c < 320; c++) {
+        int op = c & 3, d = (op == 0) ? ((c >> 2) & 15) : (c & 15);
+        static const uint8_t ctl[4] = { 0, 1, 2, 3 };     /* palette, B, R, G */
+        rowv[c] = (uint8_t)((ctl[op] << 4) | d);
+    }
+    one_row(list, 6, rowv);
+    for (int k = 0; k < 16; k++) wr16(COLOR00 + 2 * k, c16(k));
+    wr16(BPLCON0, 0x6A00);              /* six planes, HAM, COLOR */
+}
+
+/* ---- 6: HAM8 (AGA) ----
+ * Control in planes 1-2, data in 3-8. Each group of four: set from the
+ * palette (index group & 63), then modify blue, red, green to data
+ * (column & 63) -- the upper six bits of the component. */
+static void ham8(uint16_t *list)
+{
+    for (int c = 0; c < 320; c++) {
+        int op = c & 3, d = (op == 0) ? ((c >> 2) & 63) : (c & 63);
+        rowv[c] = (uint8_t)((d << 2) | op);
+    }
+    one_row(list, 8, rowv);
+    for (int i = 0; i < 64; i++) {      /* colour i: (4i+1, 255-4i, 3*i) */
+        unsigned r = 4u * (unsigned)i + 1u, g = 255u - 4u * (unsigned)i, b = (3u * (unsigned)i) & 255u;
+        wr16(BPLCON3, (uint16_t)(((i >> 5) << 13) | 0x0C00));
+        wr16(COLOR00 + 2 * (i & 31), (uint16_t)(((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)));
+        wr16(BPLCON3, (uint16_t)(((i >> 5) << 13) | 0x0E00));
+        wr16(COLOR00 + 2 * (i & 31), (uint16_t)(((r & 15) << 8) | ((g & 15) << 4) | (b & 15)));
+    }
+    wr16(BPLCON3, 0x0C00);
+    wr16(BPLCON0, 0x0A11);              /* eight planes, HAM, ECSENA */
+}
+
+/* ---- 7: EHB ----
+ * Six planes, no HAM: column c shows index c & 63; 32..63 are 0..31 at
+ * half brightness. */
+static void ehb(uint16_t *list)
+{
+    for (int c = 0; c < 320; c++) rowv[c] = (uint8_t)(c & 63);
+    one_row(list, 6, rowv);
+    for (int k = 0; k < 32; k++)
+        wr16(COLOR00 + 2 * k, (uint16_t)((((k & 15) ^ 0xA) << 8) | ((k >> 1) << 4) | (15 - (k & 15))));
+    wr16(BPLCON0, 0x6200);
+}
+
+/* ---- 8: dual playfield ----
+ * Four planes, DPF. Playfield 1 (planes 1, 3) is index 1 over columns
+ * 32..159; playfield 2 (planes 2, 4) index 1 over 96..223. The top half
+ * has playfield 1 in front, the bottom half playfield 2 (BPLCON2 PF2PRI,
+ * by the copper at line $AC). On AGA, PF2OF is 4: playfield 2's colours
+ * from 16, so its index 1 is colour 17; otherwise it is colour 9. */
+static void dpf(uint16_t *list)
+{
+    for (int c = 0; c < 320; c++)
+        rowv[c] = (uint8_t)(((c >= 32 && c < 160) ? 1 : 0) | ((c >= 96 && c < 224) ? 2 : 0));
+    one_row(list, 4, rowv);
+    uint16_t *q = list;
+    while (q[0] != 0xFFFF) q += 2;
+    const uint16_t l[] = { CMOVE(BPLCON2, 0x0024), CWAIT(0xAC, 0x07), CMOVE(BPLCON2, 0x0064), CEND };
+    memcpy(q, l, sizeof l);
+    wr16(COLOR00, 0x000);
+    wr16(COLOR00 + 2, 0xF00);           /* PF1 index 1: red */
+    wr16(COLOR00 + 18, 0x00F);          /* colour 9: blue */
+    wr16(COLOR00 + 34, 0x0F0);          /* colour 17: green */
+    if (mach.aga)
+        wr16(BPLCON3, (uint16_t)(0x0C00 & ~0x1C00) | (4 << 10));   /* PF2OF 4 */
+    wr16(BPLCON0, 0x4600);              /* four planes, DPF, COLOR */
+}
+
 static const struct screen screens[] = {
     { "fetch-boundary",
       "top half solid yellow, bottom half solid blue, NO thin black or blue\n"
@@ -186,6 +295,11 @@ static const struct screen screens[] = {
       "a smooth band, red rising and green falling left to right, across\n"
       "    256 of the 320 columns, then green (colour 0) to the right edge",
       1, palette256 },
+    { "ham6", "groups of four columns: a palette colour then three modified ones", 0, ham6 },
+    { "ham8", "the same in HAM8, finer steps", 1, ham8 },
+    { "ehb", "64 columns repeating: 32 colours, then the same at half brightness", 0, ehb },
+    { "dpf", "red over 32..159 and green (blue on ECS) over 96..223; red in front\n"
+      "    in the top half, green in front in the bottom half", 0, dpf },
 };
 #define NSCREENS (int)(sizeof screens / sizeof screens[0])
 
