@@ -126,4 +126,37 @@ void t_beam(void)
     }
     check(lens_ok, "beam.lace.lines", "with LACE, frames of %u %u %u %u lines; %u long, %u short expected",
           len[0], len[1], len[2], len[3], mach.lines, mach.lines - 1);
+
+    /* ECS: BEAMCON0's PAL bit picks the standard whatever the crystal.
+     * Cleared, a frame is NTSC's -- fifty lines shorter than PAL's, by
+     * whichever rule makes the non-interlaced length -- and lines
+     * alternate 227 and 228 colour clocks, so the last is $E3. Then the
+     * standard the machine came with is put back. */
+    if (mach.ecs_agnus) {
+        wr16(BEAMCON0, mach.pal ? 0x0000 : 0x0020);
+        wait_frame();
+        wait_frame();
+        unsigned mv2 = 0, mh2 = 0, w2 = 0, lv = beam_v(beam());
+        while (w2 < 6) {
+            uint32_t bb = beam();
+            unsigned v = beam_v(bb), h = beam_h(bb);
+            if (v < lv) w2++;
+            lv = v;
+            if (v > mv2) mv2 = v;
+            if (h > mh2) mh2 = h;
+        }
+        for (long i = 0; i < 400000; i++) {
+            unsigned h = rd16(VHPOSR) & 0xFF;
+            if (h > mh2) mh2 = h;
+        }
+        wr16(BEAMCON0, mach.pal ? 0x0020 : 0x0000);
+        wait_frame();
+        unsigned other = mv2 + 1;
+        int want = mach.pal ? (int)mach.frame - 50 : (int)mach.frame + 50;
+        check((int)other == want, "beam.beamcon0.pal",
+              "BEAMCON0 PAL %s: frames of %u lines, %d expected (%u now)", mach.pal ? "clear" : "set",
+              other, want, mach.frame);
+        unsigned hw = mach.pal ? 0xE3u : 0xE2u;
+        check(mh2 == hw, "beam.beamcon0.hmax", "and the last colour clock $%02x, $%02x expected", mh2, hw);
+    }
 }

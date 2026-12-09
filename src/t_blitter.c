@@ -499,5 +499,44 @@ void t_blitter(void)
                  t[i].con0, (t[i].con1 & 8) ? " fill" : "", cck, cck / 256, (cck % 256) * 100 / 256);
         }
     }
+    /* The same A-to-D blit with a display fetching, inside the window:
+     * the bitplanes take their slots first and the blitter gets what is
+     * left (HRM, "DMA time slot allocation"). Six lores planes leave it
+     * two slots in eight; four hires planes none during the fetch. */
+    {
+        static const struct { const char *name; uint16_t con0, ddfs, ddfe; } d[] = {
+            { "ad.lores6", 0x6200, 0x38, 0xD0 },
+            { "ad.hires4", 0xC200, 0x3C, 0xD4 },
+        };
+        for (unsigned i = 0; i < 2; i++) {
+            for (int pl = 0; pl < 6; pl++)
+                wrptr(BPL1PT + 4 * pl, src_c);
+            wr16(BPL1MOD, (uint16_t)-80); wr16(BPL2MOD, (uint16_t)-80);
+            wr16(DIWSTRT, 0x2C81); wr16(DIWSTOP, 0x2CC1);
+            wr16(DDFSTRT, d[i].ddfs); wr16(DDFSTOP, d[i].ddfe);
+            if (mach.aga) wr16(FMODE, 0);
+            wr16(BPLCON0, d[i].con0);
+            wr16(DMACON, DMAF_SETCLR | DMAF_RASTER);
+            wait_blit();
+            wr16(BLTCON0, 0x09F0); wr16(BLTCON1, 0);
+            wr16(BLTAFWM, 0xFFFF); wr16(BLTALWM, 0xFFFF);
+            wr16(BLTAMOD, 0); wr16(BLTDMOD, 0);
+            wrptr(BLTAPT, src_a);
+            wrptr(BLTDPT, dst);
+            wait_line(100);
+            uint32_t b0 = beam();
+            wr16(BLTSIZE, (16 << 6) | 16);
+            wait_blit();
+            uint32_t b1 = beam();
+            wr16(DMACON, DMAF_RASTER);
+            wr16(BPLCON0, 0x0200);
+            wr16(BPL1MOD, 0); wr16(BPL2MOD, 0);
+            long cck = (long)(beam_v(b1) - beam_v(b0)) * 227 + (long)beam_h(b1) - (long)beam_h(b0);
+            char nm[32];
+            snprintf(nm, sizeof nm, "blit.time.%s", d[i].name);
+            meas(nm, "A to D, 256 words, with %s fetching: %ld colour clocks (%ld.%02ld a word)",
+                 i ? "four hires planes" : "six lores planes", cck, cck / 256, (cck % 256) * 100 / 256);
+        }
+    }
     wr16(DMACON, DMAF_BLITTER);
 }

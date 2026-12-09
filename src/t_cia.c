@@ -143,6 +143,51 @@ void t_cia2(void)
         info("cia.b.cascade", "a timer is running, so left alone");
     }
 
+    /* TOD latch: reading TODHI freezes what TODMID and TODLO return until
+     * TODLO has been read (8520 datasheet), while the counter runs on.
+     * CIA-B's counts lines: read TODHI, wait ten lines, read the rest --
+     * the old value -- then read again -- ten more. */
+    {
+        uint32_t ref = tod(CIAB_BASE);
+        uint8_t hi = cia_rd(CIAB_BASE, CIA_TODHI);
+        uint32_t w0 = beam();
+        while (cck_between(w0, beam()) < 10L * 227)
+            ;
+        uint8_t mid = cia_rd(CIAB_BASE, CIA_TODMID), lo = cia_rd(CIAB_BASE, CIA_TODLO);
+        uint32_t held = ((uint32_t)hi << 16) | ((uint32_t)mid << 8) | lo;
+        uint32_t now = tod(CIAB_BASE);
+        long dh = (long)(held - ref), dn = (long)(now - held);
+        check(dh >= 0 && dh <= 1 && dn >= 9 && dn <= 12, "cia.b.todlatch",
+              "TODHI read, ten lines, then TODMID/TODLO: %ld counts on from before (0 or 1 expected), "
+              "the next read %ld on (10 expected)", dh, dn);
+    }
+
+    /* The serial port in output mode: CRA SPMODE set, a byte written to
+     * SDR goes out of SP at half timer A's underflow rate -- a bit every
+     * two underflows -- and the ICR's SP bit sets when the eighth has
+     * gone (8520 datasheet). CIA-B's SP goes nowhere on an Amiga. */
+    if (!(cia_rd(CIAB_BASE, CIA_CRA) & 1)) {
+        const unsigned ta = 20;
+        cia_wr(CIAB_BASE, CIA_TALO, (uint8_t)ta); cia_wr(CIAB_BASE, CIA_TAHI, 0);
+        cia_wr(CIAB_BASE, CIA_CRA, 0x51);             /* SPMODE out, load, start, continuous */
+        (void)cia_rd(CIAB_BASE, CIA_ICR);
+        uint32_t s0 = beam();
+        cia_wr(CIAB_BASE, CIA_SDR, 0xA5);
+        uint8_t icr = 0;
+        long t;
+        for (t = 0; t < 1000000 && !(icr & 0x08); t++)
+            icr |= cia_rd(CIAB_BASE, CIA_ICR);
+        uint32_t s1 = beam();
+        cia_wr(CIAB_BASE, CIA_CRA, 0x00);
+        long c = cck_between(s0, s1), per = 2L * (ta + 1) * 5, want = 8 * per;
+        if (!(icr & 0x08))
+            fail("cia.b.sdr.out", "the SP interrupt never came after a byte written in output mode");
+        else
+            check(c >= want - per && c <= want + per, "cia.b.sdr.out",
+                  "a byte out of SDR at timer A %u: SP after %ld colour clocks, %ld expected (8 bits of %ld)",
+                  ta, c, want, per);
+    }
+
     /* TOD alarm: CRB bit 7 set makes TOD writes go to the alarm. CIA-B's
      * TOD counts lines, so an alarm 50 ahead is 50 lines away. */
     {

@@ -77,6 +77,7 @@ void t_disk(void);
 void t_input(void);
 void t_ddf(void);
 void t_diw(void);
+void t_aga(void);
 
 /* visual.c: screens for what software cannot read back. */
 void visual_list(void);     /* print what each screen should look like */

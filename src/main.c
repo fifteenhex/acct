@@ -74,6 +74,7 @@ int main(void)
     t_sprite();
     t_ddf();
     t_diw();
+    t_aga();
     t_disk();
     t_input();
     give();
