@@ -20,11 +20,17 @@ its window.
 | --- | --- | --- |
 | `ident` | Agnus/Alice ID in VPOSR, DENISEID (Lisa reads $F8) | PASS/FAIL, INFO |
 | `beam` | the last colour clock of a line, VERTB at line 0, LOF with and without LACE, the interlaced field lengths | PASS/FAIL; a non-interlaced frame's length is MEAS |
-| `copper` | WAIT at five positions (one past line 255), SKIP taken and not, COPJMP2 from a list, the danger bit | PASS/FAIL, the CPU polling INTREQ's COPER |
-| `blit` | area mode against a model of the blitter: 320 random blits of up to 6 x 5 words, ascending, descending, BLTADAT as A, inclusive and exclusive fill; every destination word and the words around it, and BZERO | PASS/FAIL |
-| `cia` | CIA-B's TOD against the line count; a one-shot of CIA-B timer B against the colour clock | PASS/FAIL; CIA-A's TOD is MEAS (it is the mains tick on some boards) |
-| `audio` | the time between two audio interrupts against LEN x 2 x PER | PASS/FAIL |
-| `collide` | where the playfield is, found with a sprite and CLXDAT, for OCS and AGA fetch modes | the offsets are MEAS; the differences the HRM gives (BPLCON1, DDFSTRT, hires against lores) are PASS/FAIL |
+| `irq` | every INTREQ and INTENA bit sets and clears, each source at its HRM level, INTEN, the order three pending levels are taken in, CIA timer interrupts at levels 2 and 6, the blitter's interrupt against BBUSY | PASS/FAIL; how late the 68k takes VERTB and the CIAs is MEAS |
+| `copper` | WAIT at five positions (one past line 255), SKIP taken and not, COPJMP2 from a list, the danger bit both ways, a MOVE's speed, the blitter-finished-disable bit both ways, the WAIT mask | PASS/FAIL, the CPU polling INTREQ's COPER |
+| `blit` | area mode against a model of the blitter: random blits ascending, descending, BLTADAT as A, cookie-cut, inclusive and exclusive fill, ECS BLTSIZV/BLTSIZH; line mode in every octant, with SING and XOR; every destination word and the words around it, and BZERO | PASS/FAIL; the time per word for six channel combinations is MEAS |
+| `cia` | CIA-B's TOD against the line count and its alarm, a one-shot of CIA-B timer B and a cascade of A into B against the colour clock | PASS/FAIL; CIA-A's TOD is MEAS (it is the mains tick on some boards) |
+| `uart` | a character at SERPER 99 against its bit time | MEAS |
+| `audio` | the time between two audio interrupts against LEN x 2 x PER; CPU-driven playback (AUDxDAT with DMA off) asking for a word every 2 x PER | PASS/FAIL; DMA switched off and on inside a sample period is MEAS |
+| `collide` | where the playfield is, found with a sprite and CLXDAT, for lores, hires, super-hires and AGA's fetch modes | the offsets are MEAS; the differences the HRM gives (BPLCON1, DDFSTRT, hires against lores, AGA's PF1H) are PASS/FAIL |
+| `ddf` | words a plane a line for a DDFSTRT/DDFSTOP pair, from where a pixel past the first line's fetch shows on the second | the standard screens are PASS/FAIL; a DDFSTOP in the middle of a fetch block is MEAS |
+| `sprite` | VSTART and VSTOP against the beam, sprite against sprite in CLXDAT, ENSP, AGA sprite width and SPRES | PASS/FAIL |
+| `disk` | DF0 by the CIA lines: /RDY, stepping to /TK0, a DMA read word-synced on $4489 with DSKSYN and DSKBLK, then the eleven sectors of track 0 decoded and checksummed | PASS/FAIL; /RDY's delay and the read time are MEAS |
+| `input` | JOYTEST against JOY0DAT/JOY1DAT, POTGO and POTxDAT | PASS/FAIL, MEAS |
 
 Then the **visual screens**, for what no register reads back. Each is
 described on the console before they start, with what it should look
@@ -32,8 +38,16 @@ like; the left mouse button moves on, the right stops.
 
 * `fetch-boundary` (AGA): eight planes, dual playfield, lores, FMODE 1,
   DDFSTRT $28 -- solid colours, no thin lines.
-* `sprite-column`: a one-pixel sprite at HSTART $81 + 100 over
-  playfield column 100 -- they coincide.
+* `sprite-column`, `sprite-column-hires`: a one-pixel sprite at HSTART
+  $81 + 100 over playfield column 100 (200 in hires) -- they coincide.
+* `palette-256` (AGA), `ham6`, `ham8` (AGA), `ehb`, `dpf`: colour
+  modes whose every pixel can be worked out on paper.
+* `sprites`: eight sprites over stripes -- colours, the order sprites
+  overlap in, priority against the playfield, an attached pair.
+
+The screens with a computed answer are drawn so that a grab of the
+picture can be compared pixel for pixel against a model of it, which
+is how the FPGA build is checked.
 
 ## PASS, FAIL, MEAS, INFO
 

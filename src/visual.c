@@ -277,6 +277,42 @@ static void dpf(uint16_t *list)
     wr16(BPLCON0, 0x4600);              /* four planes, DPF, COLOR */
 }
 
+/* ---- 9: sprites: colours, priority, attachment ----
+ * One lores plane of 4-pixel stripes (colour 1 on odd quads), and the
+ * eight sprites over it on lines $60..$6F. Sprites 0-5 at HSTART
+ * $91 + 36n, except sprite 1 at sprite 0's + 8 (overlapping: 0 is in
+ * front); DATA $F0F0, DATB $FF00 gives each 4-pixel quad indices 3, 2, 1,
+ * 0. Sprites 6 and 7 attached (SPR7CTL bit 7) at $91 + 36*6: sprite 7's
+ * DATA $FF00, DATB $F0F0. Colours 16..31 are distinct; BPLCON2 PF1P =
+ * PF2P = 2, so sprites 0-3 are in front of the stripes and 4-7 behind. */
+static void sprites(uint16_t *list)
+{
+    for (int c = 0; c < 320; c++) rowv[c] = (uint8_t)((c >> 2) & 1);
+    one_row(list, 1, rowv);
+    uint16_t *q = list;
+    while (q[0] != 0xFFFF) q += 2;
+    uint16_t *sp[8];
+    for (int n = 0; n < 8; n++) {
+        sp[n] = chip_alloc((2 + 2 * 16 + 2) * 2);
+        unsigned x = 0x91 + 36 * (unsigned)(n < 6 ? n : 6) + (n == 1 ? 8u - 36u : 0u);
+        unsigned vs = 0x60, ve = 0x70;
+        uint16_t d0 = (n == 7) ? 0xFF00 : 0xF0F0, d1 = (n == 7) ? 0xF0F0 : 0xFF00;
+        sp[n][0] = (uint16_t)((vs << 8) | (x >> 1));
+        sp[n][1] = (uint16_t)((ve << 8) | (x & 1) | (n == 7 ? 0x80 : 0));
+        for (int l = 0; l < 16; l++) { sp[n][2 + 2 * l] = d0; sp[n][3 + 2 * l] = d1; }
+        uint32_t a = (uint32_t)sp[n];
+        *q++ = (uint16_t)(SPR0PT + 4 * n);     *q++ = (uint16_t)(a >> 16);
+        *q++ = (uint16_t)(SPR0PT + 4 * n + 2); *q++ = (uint16_t)a;
+    }
+    *q++ = 0xFFFF; *q++ = 0xFFFE;
+    wr16(COLOR00, 0x000);
+    wr16(COLOR00 + 2, 0x888);
+    for (int k = 16; k < 32; k++)
+        wr16(COLOR00 + 2 * k, (uint16_t)(((k & 15) << 8) | ((15 - (k & 15)) << 4) | ((k * 5) & 15)));
+    wr16(BPLCON2, 0x0012);
+    wr16(BPLCON0, 0x1200);
+}
+
 static const struct screen screens[] = {
     { "fetch-boundary",
       "top half solid yellow, bottom half solid blue, NO thin black or blue\n"
@@ -300,6 +336,8 @@ static const struct screen screens[] = {
     { "ehb", "64 columns repeating: 32 colours, then the same at half brightness", 0, ehb },
     { "dpf", "red over 32..159 and green (blue on ECS) over 96..223; red in front\n"
       "    in the top half, green in front in the bottom half", 0, dpf },
+    { "sprites", "eight sprites over grey stripes: the left four in front of the\n"
+      "    stripes, the right ones (the last an attached pair) behind them", 0, sprites },
 };
 #define NSCREENS (int)(sizeof screens / sizeof screens[0])
 

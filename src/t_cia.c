@@ -224,6 +224,38 @@ void t_audio(void)
                  "the next interrupt %ld colour clocks later -- the channel %s",
                  waited, waited < 2000 ? "restarted" : "carried on with its sample");
     }
+
+    /* CPU-driven audio: with the channel's DMA off, a word written to
+     * AUDxDAT plays (two samples of PER colour clocks) and the channel
+     * asks for the next with its interrupt -- once a word, 2 x PER apart
+     * (HRM, "Audio Hardware": playing without DMA). */
+    {
+        const long cper = 500;
+        wr16(DMACON, DMAF_AUD0);
+        wr16(AUD0PER, (uint16_t)cper);
+        wr16(AUD0VOL, 0);
+        wr16(INTREQ, INTF_AUD0);
+        uint32_t t[4];
+        int got = 0;
+        wr16(AUD0DAT, 0);
+        for (int k = 0; k < 4; k++) {
+            long spin = 0;
+            while (!(rd16(INTREQR) & INTF_AUD0) && ++spin < 2000000)
+                ;
+            if (spin >= 2000000) break;
+            t[k] = beam();
+            wr16(INTREQ, INTF_AUD0);
+            wr16(AUD0DAT, 0);
+            got++;
+        }
+        if (got < 4)
+            fail("audio.cpu", "only %d interrupts from CPU-written AUD0DAT", got);
+        else {
+            long d = cck_between(t[2], t[3]);
+            check(d >= 2L * cper - 20 && d <= 2L * cper + 20, "audio.cpu",
+                  "CPU-written words %ld colour clocks apart, %ld expected", d, 2 * cper);
+        }
+    }
 }
 
 /* The input registers: JOYTEST loads bits 7..2 and 15..10 of all four

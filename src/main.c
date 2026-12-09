@@ -53,6 +53,7 @@ int main(void)
     t_audio();
     t_collide();
     t_sprite();
+    t_ddf();
     t_disk();
     t_input();
     give();

@@ -366,6 +366,31 @@ void t_blitter(void)
         if (!one("blit.cookie", &p, &rep))
             pass("blit.cookie", "cookie-cut minterm $CA, both shifted by 5");
     }
+    /* ECS: BLTSIZV then BLTSIZH starts a blit up to 32768 lines and 2048
+     * words; BLTSIZE cannot say 100 words. A to D, 100 words x 2 rows. */
+    if (mach.ecs_agnus) {
+        int rep = 0, bad = -1;
+        struct blit p = { .w = 100, .h = 2, .lf = 0xF0, .fwm = 0xFFFF, .lwm = 0xFFFF, .use_a = 1 };
+        for (int i = 0; i < BUF_WORDS; i++) {
+            src_a[i] = (uint16_t)rnd();
+            dst[i] = model[i] = (uint16_t)(0xD00D ^ i);
+        }
+        (void)run_model(&p);
+        prime();
+        wr16(BLTCON0, 0x09F0); wr16(BLTCON1, 0);
+        wr16(BLTAFWM, 0xFFFF); wr16(BLTALWM, 0xFFFF);
+        wr16(BLTAMOD, 0); wr16(BLTDMOD, 0);
+        wrptr(BLTAPT, src_a + ORIGIN);
+        wrptr(BLTDPT, dst + ORIGIN);
+        wr16(BLTSIZV, 2);
+        wr16(BLTSIZH, 100);
+        wait_blit();
+        for (int i = 0; i < BUF_WORDS && bad < 0; i++)
+            if (dst[i] != model[i]) bad = i;
+        (void)rep;
+        check(bad < 0, "blit.ecs.bigsize", "BLTSIZV/BLTSIZH, 100 words x 2: %s",
+              bad < 0 ? "agrees with the model" : "differs");
+    }
     group("blit.asc", 96, 0, 0, 1);
     group("blit.desc", 96, 1, 0, 1);
     group("blit.adat", 32, 0, 0, 0);
@@ -378,27 +403,42 @@ void t_blitter(void)
             t_lines(lb, lm);
     }
 
-    /* How long a blit takes is measured, not checked: the HRM gives the
-     * cycles per word for each channel combination with no other DMA,
-     * and the display is off here. */
+    /* How long a blit takes is measured, not checked: the HRM's table of
+     * cycles per word for each channel combination is for a machine with
+     * no other DMA, which this is (the display is off), and a real
+     * machine's figures are the reference. 256 words each. */
     {
-        wait_blit();
-        wr16(BLTCON0, 0x09F0);       /* A to D */
-        wr16(BLTCON1, 0);
-        wr16(BLTAFWM, 0xFFFF);
-        wr16(BLTALWM, 0xFFFF);
-        wr16(BLTAMOD, 0);
-        wr16(BLTDMOD, 0);
-        wrptr(BLTAPT, src_a);
-        wrptr(BLTDPT, dst);
-        wait_line(20);
-        uint32_t b0 = beam();
-        wr16(BLTSIZE, (16 << 6) | 16);
-        wait_blit();
-        uint32_t b1 = beam();
-        long cck = (long)(beam_v(b1) - beam_v(b0)) * 227 + (long)beam_h(b1) - (long)beam_h(b0);
-        meas("blit.time.ad", "A to D, 256 words: %ld colour clocks (%ld.%02ld a word)",
-             cck, cck / 256, (cck % 256) * 100 / 256);
+        static const struct { const char *name; uint16_t con0, con1; } t[] = {
+            { "d",    0x01F0, 0x0000 },     /* D only, A from BLTADAT */
+            { "ad",   0x09F0, 0x0000 },     /* A to D */
+            { "acd",  0x0BCA, 0x0000 },     /* A, C to D */
+            { "abcd", 0x0FCA, 0x0000 },     /* all four */
+            { "bcd",  0x07CA, 0x0000 },
+            { "fill", 0x09F0, 0x000A },     /* A to D, descending, inclusive fill */
+        };
+        for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+            wait_blit();
+            wr16(BLTCON0, t[i].con0);
+            wr16(BLTCON1, t[i].con1);
+            wr16(BLTAFWM, 0xFFFF); wr16(BLTALWM, 0xFFFF);
+            wr16(BLTAMOD, 0); wr16(BLTBMOD, 0); wr16(BLTCMOD, 0); wr16(BLTDMOD, 0);
+            wr16(BLTADAT, 0x1234);
+            uint16_t *top = (t[i].con1 & 2) ? src_a + 255 : src_a;
+            wrptr(BLTAPT, top);
+            wrptr(BLTBPT, (t[i].con1 & 2) ? src_b + 255 : src_b);
+            wrptr(BLTCPT, (t[i].con1 & 2) ? src_c + 255 : src_c);
+            wrptr(BLTDPT, (t[i].con1 & 2) ? dst + 255 : dst);
+            wait_line(20);
+            uint32_t b0 = beam();
+            wr16(BLTSIZE, (16 << 6) | 16);
+            wait_blit();
+            uint32_t b1 = beam();
+            long cck = (long)(beam_v(b1) - beam_v(b0)) * 227 + (long)beam_h(b1) - (long)beam_h(b0);
+            char nm[32];
+            snprintf(nm, sizeof nm, "blit.time.%s", t[i].name);
+            meas(nm, "BLTCON0 $%04x%s, 256 words: %ld colour clocks (%ld.%02ld a word)",
+                 t[i].con0, (t[i].con1 & 8) ? " fill" : "", cck, cck / 256, (cck % 256) * 100 / 256);
+        }
     }
     wr16(DMACON, DMAF_BLITTER);
 }

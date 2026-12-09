@@ -114,12 +114,16 @@ static int locate(const struct pf *c)
     seen = 0;
     /* coarse: a sixteen-pixel sprite every sixteen pixels; then each of
      * the sixteen positions the first hit covers -- x to x + 15 -- with
-     * one pixel */
+     * one lores pixel's worth of sprite. On a super-hires screen a
+     * sprite's pixels are hires (SPRES 00, the ECS default), so that is
+     * two of them: one covers only half a position, and a playfield
+     * pixel in the other half collides at none. */
+    const uint16_t fine = c->shift == 2 ? 0xC000 : 0x8000;
     for (int x = base - 96; x <= base + 96 && found == 1000; x += 16) {
         if (!hit((unsigned)x, 0xFFFF))
             continue;
         for (int f = x; f <= x + 15; f++)
-            if (hit((unsigned)f, 0x8000)) {
+            if (hit((unsigned)f, fine)) {
                 found = f - base;
                 break;
             }
