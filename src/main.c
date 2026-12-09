@@ -54,6 +54,7 @@ int main(void)
     t_collide();
     t_sprite();
     t_disk();
+    t_input();
     give();
 
     report_print();

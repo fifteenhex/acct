@@ -225,3 +225,27 @@ void t_audio(void)
                  waited, waited < 2000 ? "restarted" : "carried on with its sample");
     }
 }
+
+/* The input registers: JOYTEST loads bits 7..2 and 15..10 of all four
+ * counters (HRM, appendix A); the low two of each byte follow the port's
+ * lines and stay as they were. The pot counters, with whatever is (or is
+ * not) plugged in, are a measurement. */
+void t_input(void)
+{
+    uint16_t j0 = rd16(JOY0DAT), j1 = rd16(JOY1DAT);
+    wr16(JOYTEST, 0xA8A8);
+    uint16_t k0 = rd16(JOY0DAT), k1 = rd16(JOY1DAT);
+    check((k0 & 0xFCFC) == 0xA8A8 && (k1 & 0xFCFC) == 0xA8A8, "input.joytest",
+          "JOYTEST $A8A8: JOY0DAT $%04x, JOY1DAT $%04x; $A8A8 in bits 15..10 and 7..2 expected",
+          k0, k1);
+    check((k0 & 0x0303) == (j0 & 0x0303) && (k1 & 0x0303) == (j1 & 0x0303), "input.joytest.low",
+          "the low two bits of each byte kept the lines' state ($%04x/$%04x before, $%04x/$%04x after)",
+          j0 & 0x0303, j1 & 0x0303, k0 & 0x0303, k1 & 0x0303);
+    wr16(JOYTEST, j0 & 0xFCFC);         /* put port 0's counters back for the mouse */
+
+    wr16(POTGO, 0x0001);                /* START: discharge, then count */
+    wait_frame();
+    wait_frame();
+    meas("input.pots", "after a frame POT0DAT $%04x, POT1DAT $%04x, POTGOR $%04x",
+         rd16(POT0DAT), rd16(POT1DAT), rd16(POTGOR));
+}
