@@ -8,6 +8,8 @@
  * of the resolution, W the words a plane a line. The sprite finds that
  * column (CLXDAT, as in t_collide), and W follows.
  *
+ * The same with BPL1MOD set checks the modulo.
+ *
  * The standard screens' counts are documented (lores $38..$D0 is 20,
  * hires $3C..$D4 is 40, the AGA Workbench's 64-bit hires $38..$D8 is 44);
  * a DDFSTOP in the middle of a fetch block is a measurement -- WinUAE
@@ -41,9 +43,9 @@ static void sprite_at(unsigned x, unsigned line)
 /* The words a plane a line, or -1 if the pixel was not found. `shift` is
  * playfield pixels a lores pixel: 0 lores, 1 hires, 2 super-hires. */
 static int words(uint16_t bplcon0, uint16_t fmode, uint16_t ddfs, uint16_t ddfe,
-                 unsigned shift, int expect)
+                 unsigned shift, int expect, int mod)
 {
-    const unsigned B = (unsigned)(2 * expect + 12);   /* the pixel's byte */
+    const unsigned B = (unsigned)(2 * expect + 12 + mod);   /* the pixel's byte */
     memset(plane, 0, 4096);
     plane[2] = 0x80;
     plane[B] = 0x80;
@@ -65,8 +67,8 @@ static int words(uint16_t bplcon0, uint16_t fmode, uint16_t ddfs, uint16_t ddfe,
     wr16(BPLCON0, bplcon0);
     wr16(BPLCON1, 0);
     wr16(BPLCON2, 0x0024);
-    wr16(BPL1MOD, 0);
-    wr16(BPL2MOD, 0);
+    wr16(BPL1MOD, (uint16_t)mod);
+    wr16(BPL2MOD, (uint16_t)mod);
     wr16(CLXCON, 0x0041);
     wrptr(COP1LC, list);
     wait_frame();
@@ -94,9 +96,12 @@ static int words(uint16_t bplcon0, uint16_t fmode, uint16_t ddfs, uint16_t ddfe,
     if (mach.aga) wr16(FMODE, 0);
     if (at[0] < 0 || at[1] < 0)
         return -1;
-    /* line 1's pixel is at (B - 2W) * 8 playfield pixels, line 0's at 16 */
+    wr16(BPL1MOD, 0);
+    wr16(BPL2MOD, 0);
+    /* line 1's pixel is at (B - 2W - mod) * 8 playfield pixels, line 0's
+     * at 16 */
     long d = (long)(at[1] - at[0]) << shift;
-    return (int)(((long)B * 8 - 16 - d) / 16);
+    return (int)((((long)B - mod) * 8 - 16 - d) / 16);
 }
 
 void t_ddf(void)
@@ -121,7 +126,7 @@ void t_ddf(void)
         { "hires.38.c4",      0x9200, 0, 0x38, 0xC4, 1, 38, 0 },
     };
     for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
-        int w = words(c[i].con0, c[i].fmode, c[i].ds, c[i].de, c[i].shift, c[i].expect);
+        int w = words(c[i].con0, c[i].fmode, c[i].ds, c[i].de, c[i].shift, c[i].expect, 0);
         char nm[48];
         snprintf(nm, sizeof nm, "ddf.words.%s", c[i].name);
         if (c[i].documented)
@@ -131,8 +136,18 @@ void t_ddf(void)
             meas(nm, "DDF $%02x..$%02x fetches %d words a plane a line (WinUAE: %d)",
                  c[i].ds, c[i].de, w, c[i].expect);
     }
+    /* The modulo is added at the end of each line's fetch (HRM, "Bitplane
+     * modulos"), so the second line starts that many bytes further on --
+     * or back, for a negative one -- and the count comes out the same. */
+    static const int mods[] = { 8, -8 };
+    for (unsigned i = 0; i < 2; i++) {
+        int w = words(0x1200, 0, 0x38, 0xD0, 0, 20, mods[i]);
+        check(w == 20, mods[i] > 0 ? "ddf.mod.plus" : "ddf.mod.minus",
+              "BPL1MOD %+d: the second line starts %d bytes on, so %d words, 20 expected",
+              mods[i], 40 + mods[i], w);
+    }
     if (mach.aga) {
-        int w = words(0x9200, 0x0003, 0x38, 0xD8, 1, 44);
+        int w = words(0x9200, 0x0003, 0x38, 0xD8, 1, 44, 0);
         check(w == 44, "ddf.words.hires.fm3.38.d8",
               "the AGA Workbench's 64-bit hires $38..$D8 fetches %d words a plane, 44 expected", w);
     }

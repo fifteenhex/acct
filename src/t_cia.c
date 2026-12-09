@@ -92,6 +92,53 @@ void t_cia2(void)
         check(c >= want - 30 && c <= want + 60, "cia.b.cascade",
               "timer B (20) counting underflows of timer A (100) took %ld colour clocks, %ld expected",
               c, want);
+        /* Continuous mode reloads on every underflow, so underflows are
+         * N + 1 E clocks apart; the ICR's bits clear when it is read;
+         * and LOAD (CRA bit 4) while running restarts the count. */
+        cia_wr(CIAB_BASE, CIA_TALO, (uint8_t)(1000 & 0xFF));
+        cia_wr(CIAB_BASE, CIA_TAHI, (uint8_t)(1000 >> 8));
+        (void)cia_rd(CIAB_BASE, CIA_ICR);
+        cia_wr(CIAB_BASE, CIA_CRA, 0x11);                 /* load, start, continuous */
+        uint32_t u[3];
+        uint8_t again = 0;
+        for (int k = 0; k < 3; k++) {
+            while (!(cia_rd(CIAB_BASE, CIA_ICR) & 0x01))
+                ;
+            u[k] = beam();
+            again |= cia_rd(CIAB_BASE, CIA_ICR) & 0x01;   /* just read: clear */
+        }
+        /* force load half way through a count of 5000: the new latch is
+         * taken at the next underflow, which the ICR (read clear first)
+         * says has happened */
+        cia_wr(CIAB_BASE, CIA_TALO, (uint8_t)(5000 & 0xFF));
+        cia_wr(CIAB_BASE, CIA_TAHI, (uint8_t)(5000 >> 8));
+        (void)cia_rd(CIAB_BASE, CIA_ICR);
+        while (!(cia_rd(CIAB_BASE, CIA_ICR) & 0x01))
+            ;
+        uint32_t f0 = beam();
+        while (cck_between(f0, beam()) < 5001L * 5 / 2)
+            ;
+        uint8_t early = cia_rd(CIAB_BASE, CIA_ICR) & 0x01;
+        cia_wr(CIAB_BASE, CIA_CRA, 0x11);                 /* LOAD while running */
+        uint32_t f1 = beam();
+        while (!(cia_rd(CIAB_BASE, CIA_ICR) & 0x01))
+            ;
+        uint32_t f2 = beam();
+        cia_wr(CIAB_BASE, CIA_CRA, 0x00);
+        long fl = cck_between(f1, f2), fw = 5001L * 5;
+        /* the results only now: a result goes out of the serial port as
+         * it is made, which takes frames, and the timer runs on */
+        long p1 = cck_between(u[1], u[2]), pw = 1001L * 5;
+        check(p1 >= pw - 30 && p1 <= pw + 30, "cia.b.continuous",
+              "continuous timer A (1000): underflows %ld colour clocks apart, %ld expected", p1, pw);
+        check(!again, "cia.icr.clear", "reading the ICR clears it: TA %s on the read after",
+              again ? "still set" : "clear");
+        if (early)
+            fail("cia.b.forceload", "timer A (5000) underflowed half way through its count");
+        else
+        check(fl >= fw - 40 && fl <= fw + 40, "cia.b.forceload",
+              "LOAD half way through a count of 5000: the underflow came %ld colour clocks later, %ld expected",
+              fl, fw);
     } else {
         info("cia.b.cascade", "a timer is running, so left alone");
     }
@@ -172,6 +219,49 @@ void t_audio(void)
     long d1 = cck_between(b[1], b[2]);
     check(d1 >= want - 30 && d1 <= want + 30, "audio.period",
           "buffers %ld colour clocks apart, %ld expected", d1, want);
+
+    /* Period modulation: ADKCON USE0P1 sends channel 0's DMA words to
+     * AUD1PER instead of its output. Every word here is the same period,
+     * half channel 1's own, so whenever channel 1 takes one its buffers
+     * come twice as fast. */
+    {
+        uint16_t *m = chip_alloc(32), *s1 = chip_alloc(64);
+        const unsigned mper = 200, own = 400, len1 = 16;
+        for (int i = 0; i < 16; i++) m[i] = (uint16_t)mper;
+        wr16(ADKCON, 0x00FF);
+        wr16(ADKCON, 0x8000 | 0x0010);          /* USE0P1 */
+        wrptr(AUD0LC, m);
+        wr16(AUD0LEN, 16);
+        wr16(AUD0PER, 100);
+        wr16(AUD0VOL, 0);
+        wrptr(AUD0LC + 0x10, s1);
+        wr16(AUD0LEN + 0x10, len1);
+        wr16(AUD0PER + 0x10, own);
+        wr16(AUD0VOL + 0x10, 0);
+        wr16(INTREQ, 0x0100);                   /* AUD1 */
+        wr16(DMACON, DMAF_SETCLR | DMAF_AUD0 | (DMAF_AUD0 << 1));
+        uint32_t q[4];
+        int got = 0;
+        for (int i = 0; i < 4; i++) {
+            long spin = 0;
+            while (!(rd16(INTREQR) & 0x0100) && ++spin < 3000000)
+                ;
+            if (spin >= 3000000) break;
+            q[i] = beam();
+            wr16(INTREQ, 0x0100);
+            got++;
+        }
+        wr16(DMACON, DMAF_AUD0 | (DMAF_AUD0 << 1));
+        wr16(ADKCON, 0x00FF);
+        if (got < 4)
+            fail("audio.mod.period", "only %d channel 1 interrupts", got);
+        else {
+            long d = cck_between(q[2], q[3]), mw = 2L * len1 * mper;
+            check(d >= mw - 30 && d <= mw + 30, "audio.mod.period",
+                  "channel 0 modulating channel 1's period with %u (its own %u): buffers %ld colour clocks "
+                  "apart, %ld expected (%ld unmodulated)", mper, own, d, mw, 2L * len1 * own);
+        }
+    }
 
     /* DMA off and back on inside one sample period. A real Paula looks
      * at AUDxEN only at the end of a period, so the channel never went

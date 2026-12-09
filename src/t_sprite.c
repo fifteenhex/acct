@@ -241,6 +241,36 @@ void t_sprite(void)
     off(2);
     check(ss_ok, "sprite.sprite", "sprites 0 and 2 collide only on the same position");
 
+    /* ---- one sprite twice on a line ----
+     * A sprite fetched for line $60 at column 61, and the copper moving
+     * its SPRxPOS to column 199 after it has been shown: the beam meets
+     * the new HSTART and the data shows again (the trick every game with
+     * more than eight sprites a line uses). A playfield pixel at column
+     * 199 only, so the second showing is what collides. */
+    {
+        clear_planes();
+        px(0, 0x60 - TOP, 199);
+        show(0x1200, 1, 0x0041);
+        sprite(0, 0x81 + 61, 0x60, 0x61, 0x8000, 0);
+        int alone = (frame_clx() & 0x0002) != 0;
+        uint16_t *p = list;
+        for (int s2 = 0; s2 < 8; s2++) {
+            uint32_t sa = (uint32_t)spr[s2];
+            *p++ = (uint16_t)(SPR0PT + 4 * s2);     *p++ = (uint16_t)(sa >> 16);
+            *p++ = (uint16_t)(SPR0PT + 4 * s2 + 2); *p++ = (uint16_t)sa;
+        }
+        uint32_t z = (uint32_t)pl[0];
+        *p++ = BPL1PT; *p++ = (uint16_t)(z >> 16); *p++ = BPL1PT + 2; *p++ = (uint16_t)z;
+        *p++ = 0x6071; *p++ = 0xFFFE;                     /* WAIT line $60, clock $70 */
+        *p++ = SPR0POS; *p++ = (uint16_t)((0x60 << 8) | ((0x81 + 199) >> 1));
+        *p++ = 0xFFFF; *p++ = 0xFFFE;
+        int twice = (frame_clx() & 0x0002) != 0;
+        hide();
+        check(!alone && twice, "sprite.reuse",
+              "column 199 met by a sprite at column 61 %s, and %s once the copper moved it there mid-line",
+              alone ? "already" : "not", twice ? "met" : "still not");
+    }
+
     /* ---- ENSP1: sprite 1 joins sprite 0's group ---- */
     clear_planes();
     for (int r = 0; r < ROWS; r++) px(0, r, 100);
