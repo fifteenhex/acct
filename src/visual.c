@@ -121,6 +121,53 @@ static void sprite_column_hires(uint16_t *list)
     wr16(BPLCON0, 0x9200);
 }
 
+/* ---- 4: all 256 colours, 24-bit ----
+ * Eight lores planes; column c (0..255) of every line shows colour index
+ * c, and colour i is R = i, G = 255 - i, B = i ^ $5A, loaded a bank of 32
+ * at a time through BPLCON3 (BANK, bits 15..13), high nibbles first and
+ * then the low ones with LOCT (bit 9). Columns 256..319 are colour 0,
+ * which is (0, 255, $5A).
+ * acct's host check compares the picture with this, pixel for pixel. */
+static void palette256(uint16_t *list)
+{
+    uint8_t *pl[8];
+    for (int p = 0; p < 8; p++) {
+        pl[p] = chip_alloc(40 * 256);
+        for (int x = 0; x < 256; x++)
+            if (x & (1 << p))
+                for (int y = 0; y < 256; y++)
+                    pl[p][40 * y + x / 8] |= (uint8_t)(0x80 >> (x % 8));
+    }
+    uint16_t *q = list;
+    for (int p = 0; p < 8; p++) {
+        uint32_t a = (uint32_t)pl[p];
+        *q++ = (uint16_t)(BPL1PT + 4 * p);     *q++ = (uint16_t)(a >> 16);
+        *q++ = (uint16_t)(BPL1PT + 4 * p + 2); *q++ = (uint16_t)a;
+    }
+    *q++ = 0xFFFF; *q++ = 0xFFFE;
+    for (int i = 0; i < 256; i++) {
+        unsigned r = (unsigned)i, g = 255u - (unsigned)i, b = (unsigned)i ^ 0x5Au;
+        uint16_t hi = (uint16_t)(((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4));
+        uint16_t lo = (uint16_t)(((r & 15) << 8) | ((g & 15) << 4) | (b & 15));
+        wr16(BPLCON3, (uint16_t)(((i >> 5) << 13) | 0x0C00));
+        wr16(COLOR00 + 2 * (i & 31), hi);
+        wr16(BPLCON3, (uint16_t)(((i >> 5) << 13) | 0x0C00 | 0x0200));
+        wr16(COLOR00 + 2 * (i & 31), lo);
+    }
+    wr16(BPLCON3, 0x0C00);
+    wr16(FMODE, 0);
+    wr16(DIWSTRT, 0x2C81);
+    wr16(DIWSTOP, 0x2CC1);
+    wr16(DDFSTRT, 0x0038);
+    wr16(DDFSTOP, 0x00D0);
+    wr16(BPLCON0, 0x0211);              /* eight planes, ECSENA */
+    wr16(BPLCON1, 0);
+    wr16(BPLCON2, 0x0024);
+    wr16(BPLCON4, 0x0011);
+    wr16(BPL1MOD, 0);
+    wr16(BPL2MOD, 0);
+}
+
 static const struct screen screens[] = {
     { "fetch-boundary",
       "top half solid yellow, bottom half solid blue, NO thin black or blue\n"
@@ -135,6 +182,10 @@ static const struct screen screens[] = {
       "the same in hires (DDFSTRT $3C, column 200 of 640): the red line covers\n"
       "    the white one",
       0, sprite_column_hires },
+    { "palette-256",
+      "a smooth band, red rising and green falling left to right, across\n"
+      "    256 of the 320 columns, then green (colour 0) to the right edge",
+      1, palette256 },
 };
 #define NSCREENS (int)(sizeof screens / sizeof screens[0])
 
