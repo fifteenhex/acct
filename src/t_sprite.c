@@ -314,6 +314,32 @@ void t_sprite(void)
         hide();
     }
 
+    /* ---- a sprite written by the CPU ----
+     * With sprite DMA off, writing SPRxDATA arms a sprite and writing
+     * SPRxCTL disarms it (HRM, "Manual mode"); armed, it shows on every
+     * line at its HSTART with the data last written. A pixel in every row
+     * of column 100 and the sprite written there. */
+    {
+        clear_planes();
+        for (int r = 0; r < ROWS; r++) px(0, r, 100);
+        off(0);
+        show(0x1200, 1, 0x0041);
+        wr16(DMACON, DMAF_SPRITE);
+        unsigned x = 0x81 + 100;
+        wr16(SPR0POS, (uint16_t)((0x60 << 8) | (x >> 1)));
+        wr16(SPR0CTL, (uint16_t)((0x61 << 8) | (x & 1)));
+        wr16(SPR0POS + 6, 0x0000);              /* DATB */
+        wr16(SPR0POS + 4, 0x8000);              /* DATA: armed */
+        int armed = (frame_clx() & 0x0002) != 0;
+        wr16(SPR0CTL, (uint16_t)((0x61 << 8) | (x & 1)));   /* disarmed */
+        int disarmed = (frame_clx() & 0x0002) != 0;
+        wr16(SPR0POS + 4, 0x0000);
+        hide();
+        check(armed && !disarmed, "sprite.cpu",
+              "sprite DMA off: after a DATA write the sprite %s, after a CTL write it %s",
+              armed ? "shows" : "does not show", disarmed ? "still shows" : "is gone");
+    }
+
     /* ---- ENSP1: sprite 1 joins sprite 0's group ---- */
     clear_planes();
     for (int r = 0; r < ROWS; r++) px(0, r, 100);

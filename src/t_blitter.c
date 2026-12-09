@@ -391,6 +391,33 @@ void t_blitter(void)
         check(bad < 0, "blit.ecs.bigsize", "BLTSIZV/BLTSIZH, 100 words x 2: %s",
               bad < 0 ? "agrees with the model" : "differs");
     }
+    /* ECS BLTCON0L writes the minterm alone: BLTCON0 set up as A to D
+     * with A shifted by 4, then BLTCON0L $0F -- NOT A -- leaves the
+     * channels and the shift as they were. */
+    if (mach.ecs_agnus) {
+        struct blit p = { .w = 4, .h = 2, .ash = 4, .lf = 0x0F, .fwm = 0xFFFF, .lwm = 0xFFFF, .use_a = 1 };
+        for (int i = 0; i < BUF_WORDS; i++) {
+            src_a[i] = (uint16_t)rnd();
+            dst[i] = model[i] = (uint16_t)(0xBEEF ^ i);
+        }
+        (void)run_model(&p);
+        prime();
+        wr16(BLTCON0, (uint16_t)((4 << 12) | 0x09F0));
+        wr16(BLTCON0L, 0x000F);
+        wr16(BLTCON1, 0);
+        wr16(BLTAFWM, 0xFFFF); wr16(BLTALWM, 0xFFFF);
+        wr16(BLTAMOD, 0); wr16(BLTDMOD, 0);
+        wrptr(BLTAPT, src_a + ORIGIN);
+        wrptr(BLTDPT, dst + ORIGIN);
+        wr16(BLTSIZE, (2 << 6) | 4);
+        wait_blit();
+        int bad = -1;
+        for (int i = 0; i < BUF_WORDS && bad < 0; i++)
+            if (dst[i] != model[i]) bad = i;
+        check(bad < 0, "blit.ecs.bltcon0l",
+              "BLTCON0L $0F after BLTCON0 $49F0: %s", bad < 0 ? "NOT A, shifted by 4, as the model"
+              : "differs from the model");
+    }
     /* BBUSY from the first read: software that polls DMACONR straight
      * after BLTSIZE (WaitBlit's dummy read is for the A1000 only) must see
      * the blitter busy, or a fast CPU writes the next blit's registers

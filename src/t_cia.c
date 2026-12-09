@@ -162,6 +162,53 @@ void t_cia2(void)
               "the next read %ld on (10 expected)", dh, dn);
     }
 
+    /* TOD write halt: writing TODHI stops the count until TODLO is
+     * written (8520 datasheet), so setting a time takes effect whole.
+     * The counter is written with what it held, then left halted for ten
+     * lines; read just after TODLO it has moved on by none of them. */
+    {
+        uint8_t crb = cia_rd(CIAB_BASE, CIA_CRB);
+        cia_wr(CIAB_BASE, CIA_CRB, (uint8_t)(crb & 0x7F));      /* writes go to the time */
+        uint32_t t0 = tod(CIAB_BASE);
+        cia_wr(CIAB_BASE, CIA_TODHI, (uint8_t)(t0 >> 16));
+        uint32_t w0 = beam();
+        while (cck_between(w0, beam()) < 10L * 227)
+            ;
+        cia_wr(CIAB_BASE, CIA_TODMID, (uint8_t)(t0 >> 8));
+        cia_wr(CIAB_BASE, CIA_TODLO, (uint8_t)t0);
+        uint32_t t1 = tod(CIAB_BASE);
+        cia_wr(CIAB_BASE, CIA_CRB, crb);
+        long d = (long)(t1 - t0);
+        check(d >= 0 && d <= 1, "cia.b.todhalt",
+              "TOD written back after ten lines halted by the TODHI write: %ld counts on, 0 or 1 expected", d);
+    }
+
+    /* PBON: timer A's underflow on PB6 instead of the port register, in
+     * toggle mode a level that flips at every underflow (8520 datasheet).
+     * CIA-A's port B is the parallel port's data; read back through PRB,
+     * PB6 flips every N + 1 E clocks. */
+    if (!(cia_rd(CIAA_BASE, CIA_CRA) & 1)) {
+        const unsigned n = 1000;
+        uint8_t ddrb = cia_rd(CIAA_BASE, CIA_DDRB);
+        cia_wr(CIAA_BASE, CIA_TALO, (uint8_t)(n & 0xFF));
+        cia_wr(CIAA_BASE, CIA_TAHI, (uint8_t)(n >> 8));
+        cia_wr(CIAA_BASE, CIA_CRA, 0x17);         /* load, start, continuous, PBON, toggle */
+        uint32_t edge[4];
+        int ne = 0;
+        unsigned last = cia_rd(CIAA_BASE, CIA_PRB) & 0x40;
+        uint32_t g0 = beam();
+        while (ne < 4 && cck_between(g0, beam()) < 30000) {
+            unsigned b = cia_rd(CIAA_BASE, CIA_PRB) & 0x40;
+            if (b != last) { edge[ne++] = beam(); last = b; }
+        }
+        cia_wr(CIAA_BASE, CIA_CRA, 0x00);
+        cia_wr(CIAA_BASE, CIA_DDRB, ddrb);
+        long per = ne >= 3 ? cck_between(edge[1], edge[2]) : -1, want = (n + 1) * 5L;
+        check(per >= want - 30 && per <= want + 30, "cia.a.pbon",
+              "PB6 under PBON toggle mode, timer A %u: %d flips, %ld colour clocks apart; %ld expected",
+              n, ne, per, want);
+    }
+
     /* The serial port in output mode: CRA SPMODE set, a byte written to
      * SDR goes out of SP at half timer A's underflow rate -- a bit every
      * two underflows -- and the ICR's SP bit sets when the eighth has

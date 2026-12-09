@@ -313,6 +313,39 @@ static void sprites(uint16_t *list)
     wr16(BPLCON0, 0x1200);
 }
 
+/* ---- 10: BPLAM and the sprite colour banks (AGA) ----
+ * The palette-256 screen with BPLCON4's BPLAM = $A5: every playfield
+ * index inside the window is XORed with it, so column c shows colour
+ * (c & 255) ^ $A5 and columns 256..319 colour $A5. On lines $60..$6F,
+ * sprite 0 at column 40 and sprite 1 at column 80, DATA $F0F0 DATB $FF00
+ * (quads of 3, 2, 1, 0), with ESPRM 3 and OSPRM 5: the even sprite's
+ * colours are $31..$33, the odd one's $51..$53 (the bank replaces the
+ * 16 both sprites of a pair add on OCS). */
+static void bplam(uint16_t *list)
+{
+    palette256(list);
+    uint16_t *q = list;
+    while (q[0] != 0xFFFF) q += 2;
+    for (int n = 0; n < 2; n++) {
+        uint16_t *sp = chip_alloc((2 + 2 * 16 + 2) * 2);
+        unsigned x = 0x81 + (n ? 80 : 40);
+        sp[0] = (uint16_t)((0x60 << 8) | (x >> 1));
+        sp[1] = (uint16_t)((0x70 << 8) | (x & 1));
+        for (int l = 0; l < 16; l++) { sp[2 + 2 * l] = 0xF0F0; sp[3 + 2 * l] = 0xFF00; }
+        uint32_t a = (uint32_t)sp;
+        *q++ = (uint16_t)(SPR0PT + 4 * n);     *q++ = (uint16_t)(a >> 16);
+        *q++ = (uint16_t)(SPR0PT + 4 * n + 2); *q++ = (uint16_t)a;
+    }
+    uint16_t *nul = chip_alloc(16);
+    for (int n = 2; n < 8; n++) {
+        uint32_t a = (uint32_t)nul;
+        *q++ = (uint16_t)(SPR0PT + 4 * n);     *q++ = (uint16_t)(a >> 16);
+        *q++ = (uint16_t)(SPR0PT + 4 * n + 2); *q++ = (uint16_t)a;
+    }
+    *q++ = 0xFFFF; *q++ = 0xFFFE;
+    wr16(BPLCON4, 0xA535);              /* BPLAM $A5, ESPRM 3, OSPRM 5 */
+}
+
 static const struct screen screens[] = {
     { "fetch-boundary",
       "top half solid yellow, bottom half solid blue, NO thin black or blue\n"
@@ -338,6 +371,8 @@ static const struct screen screens[] = {
       "    in the top half, green in front in the bottom half", 0, dpf },
     { "sprites", "eight sprites over grey stripes: the left four in front of the\n"
       "    stripes, the right ones (the last an attached pair) behind them", 0, sprites },
+    { "bplam", "the palette-256 band scrambled by BPLAM $A5 (columns 256..319 one\n"
+      "    colour, not green), and two sprites in banked colours on lines $60..$6F", 1, bplam },
 };
 #define NSCREENS (int)(sizeof screens / sizeof screens[0])
 
