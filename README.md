@@ -56,14 +56,16 @@ they happen, so a logging host gets the lot.
 Needs `m68k-linux-gnu-gcc`, `meson`, `ninja` and `python3`.
 
 ```sh
-git submodule update --init --recursive
 meson setup build --cross-file m68k-linux-gnu.txt
 ninja -C build
 ```
 
 `build/acct.adf` is the disk; `build/acct` the program, for a hard
-disk. The C library and the AmigaOS runtime are amipicolibc's
-(`subprojects/amipicolibc`); its picolibc and elf2hunk are reached
+disk. The C library and the AmigaOS runtime are amipicolibc's, which
+meson clones (with its picolibc submodule) from the revision pinned in
+`subprojects/amipicolibc.wrap` -- a wrap and not a submodule because
+this repository is SHA-256 and amipicolibc is SHA-1. Its picolibc and
+elf2hunk are reached
 through the symlinks `subprojects/picolibc` and `subprojects/elf2hunk`,
 because meson looks for every subproject at the top level.
 `tools/mkadf.py` writes the floppy (FFS, the standard bootblock), so no

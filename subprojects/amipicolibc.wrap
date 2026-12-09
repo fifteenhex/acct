@@ -1,0 +1,4 @@
+[wrap-git]
+url = https://github.com/fifteenhex/amipicolibc.git
+revision = f6670be67f118d65a2df736ccda5aca9342a2a2c
+clone-recursive = true
