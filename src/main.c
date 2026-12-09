@@ -19,6 +19,7 @@ static void identify(void)
     mach.ecs_agnus = mach.agnus_id >= 0x20;
     mach.pal = !(mach.agnus_id & 0x10);
     mach.lines = mach.pal ? 313 : 263;
+    mach.frame = mach.lines;
     mach.denise_id = rd16(DENISEID) & 0xFF;
     int lisa = 1;
     for (int i = 0; i < 16; i++)
@@ -44,9 +45,11 @@ int main(void)
     }
     t_ident();
     t_beam();
+    t_irq();
     t_copper();
     t_blitter();
     t_cia();
+    t_cia2();
     t_audio();
     t_collide();
     give();

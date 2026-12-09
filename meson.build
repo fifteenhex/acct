@@ -23,7 +23,7 @@ libgcc = run_command(meson.get_compiler('c'), '-m68000', '-print-libgcc-file-nam
 srcs = files(
   'src/main.c', 'src/take.c', 'src/report.c',
   'src/t_beam.c', 'src/t_copper.c', 'src/t_blitter.c', 'src/t_cia.c',
-  'src/t_collide.c', 'src/visual.c')
+  'src/t_collide.c', 'src/visual.c', 'src/irq.c', 'src/t_irq.c')
 
 # -m68000 so the one disk runs on every Amiga; -fomit-frame-pointer
 # because the library calls need a6.

@@ -56,8 +56,16 @@ void t_beam(void)
         if (v > maxv) maxv = v;
         if (h > maxh) maxh = h;
     }
+    mach.frame = maxv + 1;      /* what every later interval sum uses */
     meas("beam.lines", "a frame without LACE is %u lines, LOF %u", maxv + 1,
          !!(rd16(VPOSR) & 0x8000));
+    /* the last colour clock lasts one colour clock: read VHPOSR alone, as
+     * fast as the bus allows, for a frame's worth of lines */
+    maxh = 0;
+    for (long i = 0; i < 400000; i++) {
+        unsigned h = rd16(VHPOSR) & 0xFF;
+        if (h > maxh) maxh = h;
+    }
     check(maxh == (mach.pal ? 0xE2u : 0xE3u), "beam.hmax",
           "last colour clock $%02x, $%02x expected", maxh, mach.pal ? 0xE2u : 0xE3u);
 

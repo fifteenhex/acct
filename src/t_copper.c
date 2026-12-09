@@ -158,4 +158,92 @@ void t_copper(void)
                   b == ~0u ? "it stopped" : "it carried on");
     }
     wr16(COPCON, 0);
+
+    /* ---- how fast the copper is ----
+     * A MOVE is two words fetched in the copper's slots, which are every
+     * other colour clock: four colour clocks a MOVE with nothing else on
+     * the bus (HRM, "Coprocessor Hardware"). Fifty MOVEs to COLOR00 before
+     * the one to INTREQ, against none. */
+    {
+        long t[2];
+        for (int k = 0; k < 2; k++) {
+            uint16_t *p = list1;
+            *p++ = (uint16_t)((60 << 8) | 0x21); *p++ = 0xFFFE;
+            for (int i = 0; i < (k ? 50 : 0); i++) { *p++ = COLOR00; *p++ = 0x000; }
+            *p++ = INTREQ; *p++ = INTF_SETCLR | INTF_COPER;
+            *p++ = 0xFFFF; *p++ = 0xFFFE;
+            run_list();
+            uint32_t b = when_coper();
+            stop();
+            t[k] = b == ~0u ? -1 : (long)beam_v(b) * 227 + (long)beam_h(b);
+        }
+        long d = t[1] - t[0];
+        check(t[0] >= 0 && t[1] >= 0 && d >= 200 - 12 && d <= 200 + 12, "copper.speed",
+              "fifty MOVEs took %ld colour clocks; 200 expected (4 a MOVE)", d);
+    }
+
+    /* ---- BFD: a WAIT that also waits for the blitter ----
+     * With bit 15 of the WAIT's second word clear the copper waits for the
+     * blitter to finish as well as for the beam. A long blit started at
+     * line 30 and a WAIT for line 31: COPER after the blit, not at 31. */
+    {
+        uint16_t *dst = chip_alloc(8192);
+        for (int bfd = 1; bfd >= 0; bfd--) {
+            const uint16_t l[] = {
+                (uint16_t)((31 << 8) | 0x21), (uint16_t)(bfd ? 0xFFFE : 0x7FFE),
+                CMOVE(INTREQ, INTF_SETCLR | INTF_COPER), CEND };
+            memcpy(list1, l, sizeof l);
+            wr16(DMACON, DMAF_SETCLR | DMAF_BLITTER);
+            wait_blit();
+            wr16(BLTCON0, 0x01F0); wr16(BLTCON1, 0);
+            wr16(BLTAFWM, 0xFFFF); wr16(BLTALWM, 0xFFFF);
+            wr16(BLTADAT, 0); wr16(BLTDMOD, 0);
+            wrptr(BLTDPT, dst);
+            run_list();
+            wait_line(30);
+            wr16(BLTSIZE, (64 << 6) | 32);      /* 2048 words */
+            uint32_t coper = ~0u, bdone = ~0u;
+            (void)rd16(DMACONR);
+            for (long i = 0; i < 2000000 && (coper == ~0u || bdone == ~0u); i++) {
+                if (coper == ~0u && (rd16(INTREQR) & INTF_COPER)) coper = beam();
+                if (bdone == ~0u && !(rd16(DMACONR) & DMAF_BBUSY)) bdone = beam();
+            }
+            stop();
+            wait_blit();
+            wr16(DMACON, DMAF_BLITTER);
+            long c = coper == ~0u ? -1 : (long)beam_v(coper) * 227 + (long)beam_h(coper);
+            long bl = bdone == ~0u ? -1 : (long)beam_v(bdone) * 227 + (long)beam_h(bdone);
+            if (bfd)
+                check(c >= 0 && beam_v(coper) == 31, "copper.bfd.set",
+                      "WAIT with BFD set: COPER at line %u while the blit ran to line %u",
+                      c >= 0 ? beam_v(coper) : 0, bl >= 0 ? beam_v(bdone) : 0);
+            else
+                check(c >= 0 && bl >= 0 && c >= bl - 8 && beam_v(coper) > 31, "copper.bfd.clear",
+                      "WAIT with BFD clear: COPER at line %u, colour clock $%02x; the blit ended at "
+                      "line %u, $%02x", c >= 0 ? beam_v(coper) : 0, c >= 0 ? beam_h(coper) : 0,
+                      bl >= 0 ? beam_v(bdone) : 0, bl >= 0 ? beam_h(bdone) : 0);
+        }
+    }
+
+    /* ---- the WAIT's masks ----
+     * The second word's bits 14..8 mask the line and 7..1 the colour
+     * clock: only the unmasked bits are compared. Started at line $48, a
+     * WAIT for line 3 with only the low three line bits compared waits for
+     * line $4B ($48 & 7 = 0 is below 3); unmasked it would be past already. */
+    {
+        const uint16_t l[] = { 0x0321, (uint16_t)(0x8000 | (0x07 << 8) | 0xFE),
+                               CMOVE(INTREQ, INTF_SETCLR | INTF_COPER), CEND };
+        memcpy(list1, l, sizeof l);
+        wr16(DMACON, DMAF_COPPER);
+        wrptr(COP1LC, list1);
+        wait_line(0x48);
+        wr16(INTREQ, INTF_COPER);
+        wr16(COPJMP1, 0);
+        wr16(DMACON, DMAF_SETCLR | DMAF_COPPER);
+        uint32_t b = when_coper();
+        stop();
+        check(b != ~0u && beam_v(b) == 0x4B, "copper.mask",
+              "WAIT for line 3 comparing the low three bits, started at $48: COPER at line $%02x, $4B expected",
+              b == ~0u ? 0 : beam_v(b));
+    }
 }

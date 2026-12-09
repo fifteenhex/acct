@@ -16,6 +16,7 @@ struct machine {
     unsigned agnus_id;      /* VPOSR bits 14..8 */
     unsigned denise_id;     /* DENISEID's low byte; $FF for an OCS Denise */
     unsigned lines;         /* the last line of a long frame + 1: 313 or 263 */
+    unsigned frame;         /* lines in a frame as t_beam measured it (lines until then) */
 };
 extern struct machine mach;
 
@@ -66,6 +67,8 @@ void t_blitter(void);
 void t_cia(void);
 void t_audio(void);
 void t_collide(void);
+void t_irq(void);
+void t_cia2(void);
 
 /* visual.c: screens for what software cannot read back. */
 void visual_list(void);     /* print what each screen should look like */

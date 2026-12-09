@@ -11,7 +11,7 @@ static long cck_between(uint32_t a, uint32_t b)
 {
     long va = beam_v(a), vb = beam_v(b);
     if (vb < va)
-        vb += mach.lines;
+        vb += mach.frame;
     return (vb - va) * 227 + (long)beam_h(b) - (long)beam_h(a);
 }
 
@@ -33,8 +33,8 @@ void t_cia(void)
     wait_frame();
     uint32_t t1 = tod(CIAB_BASE);
     long d = (long)((t1 - t0) & 0xFFFFFF);
-    check(d >= (long)mach.lines - 1 && d <= (long)mach.lines + 1, "cia.b.tod",
-          "CIA-B TOD counted %ld in a frame, %u (one a line) expected", d, mach.lines);
+    check(d >= (long)mach.frame - 1 && d <= (long)mach.frame + 1, "cia.b.tod",
+          "CIA-B TOD counted %ld in a frame, %u (one a line) expected", d, mach.frame);
 
     /* CIA-A's TOD is the 50/60 Hz tick, which depends on the board:
      * the power supply's mains tick on some, vertical sync on others. */
@@ -67,6 +67,82 @@ void t_cia(void)
           n, cck, 5L * n);
 }
 
+/* CIA-B's timer B counting timer A's underflows (CRB INMODE %10), and
+ * CIA-B's TOD alarm; then Paula's UART, a character's time on the line. */
+void t_cia2(void)
+{
+    if (!(cia_rd(CIAB_BASE, CIA_CRA) & 1) && !(cia_rd(CIAB_BASE, CIA_CRB) & 1)) {
+        cia_wr(CIAB_BASE, CIA_CRA, 0x00);
+        cia_wr(CIAB_BASE, CIA_CRB, 0x00);
+        cia_wr(CIAB_BASE, CIA_TALO, 100); cia_wr(CIAB_BASE, CIA_TAHI, 0);
+        cia_wr(CIAB_BASE, CIA_TBLO, 20);  cia_wr(CIAB_BASE, CIA_TBHI, 0);
+        cia_wr(CIAB_BASE, CIA_CRB, 0x50 | 0x08 | 0x10);   /* count A's underflows, one-shot, load */
+        wait_line(30);
+        cia_wr(CIAB_BASE, CIA_CRB, 0x40 | 0x08 | 0x01);   /* start B */
+        cia_wr(CIAB_BASE, CIA_CRA, 0x11);                 /* load and start A, continuous */
+        uint32_t b0 = beam();
+        while (cia_rd(CIAB_BASE, CIA_CRB) & 1)
+            ;
+        uint32_t b1 = beam();
+        cia_wr(CIAB_BASE, CIA_CRA, 0x00);
+        cia_wr(CIAB_BASE, CIA_CRB, 0x00);
+        long c = cck_between(b0, b1), want = 20L * 101 * 5;
+        check(c >= want - 120 && c <= want + 600, "cia.b.cascade",
+              "timer B counting 20 underflows of a 100-count timer A took %ld colour clocks, %ld expected",
+              c, want);
+    } else {
+        info("cia.b.cascade", "a timer is running, so left alone");
+    }
+
+    /* TOD alarm: CRB bit 7 set makes TOD writes go to the alarm. CIA-B's
+     * TOD counts lines, so an alarm 50 ahead is 50 lines away. */
+    {
+        uint8_t crb = cia_rd(CIAB_BASE, CIA_CRB);
+        wait_line(20);
+        (void)cia_rd(CIAB_BASE, CIA_ICR);       /* clear an alarm already pending */
+        uint32_t now = tod(CIAB_BASE), at = (now + 50) & 0xFFFFFF;
+        cia_wr(CIAB_BASE, CIA_CRB, (uint8_t)(crb | 0x80));
+        cia_wr(CIAB_BASE, CIA_TODHI, (uint8_t)(at >> 16));
+        cia_wr(CIAB_BASE, CIA_TODMID, (uint8_t)(at >> 8));
+        cia_wr(CIAB_BASE, CIA_TODLO, (uint8_t)at);
+        cia_wr(CIAB_BASE, CIA_CRB, (uint8_t)(crb & 0x7F));
+        uint32_t b0 = beam();
+        uint8_t icr = 0;
+        long t;
+        for (t = 0; t < 3000000 && !(icr & 0x04); t++)
+            icr |= cia_rd(CIAB_BASE, CIA_ICR);
+        uint32_t b1 = beam();
+        long lines = cck_between(b0, b1) / 227;
+        check((icr & 0x04) && lines >= 48 && lines <= 51, "cia.b.alarm",
+              "a TOD alarm 50 counts ahead came after %ld lines%s", lines,
+              (icr & 0x04) ? "" : " (it never came)");
+    }
+
+    /* Paula's UART: a character is a start bit, eight data bits and the
+     * stop bit (SERDAT bit 8) at SERPER + 1 colour clocks each; TSRE sets
+     * when the shift register has sent it all. */
+    {
+        const unsigned per = 99;
+        wr16(SERPER, per);
+        while ((rd16(SERDATR) & 0x3000) != 0x3000)
+            ;
+        wait_line(40);
+        uint32_t b0 = beam();
+        wr16(SERDAT, 0x0155);
+        while (rd16(SERDATR) & 0x1000)      /* until TSRE drops */
+            ;
+        while (!(rd16(SERDATR) & 0x1000))
+            ;
+        uint32_t b1 = beam();
+        long c = cck_between(b0, b1), bit = per + 1;
+        /* a start bit, nine bits of SERDAT (bit 8 the stop bit) -- and
+         * whether TSRE waits a further bit time is the chip's to say */
+        meas("uart.frame", "a character at SERPER %u took %ld colour clocks: %ld.%ld bit times of %ld",
+             per, c, c / bit, (c % bit) * 10 / bit, bit);
+        wr16(SERPER, mach.pal ? 368 : 371);
+    }
+}
+
 void t_audio(void)
 {
     /* An audio channel requests its interrupt as it takes a new buffer,
@@ -94,4 +170,56 @@ void t_audio(void)
     long d1 = cck_between(b[1], b[2]);
     check(d1 >= want - 30 && d1 <= want + 30, "audio.period",
           "buffers %ld colour clocks apart, %ld expected", d1, want);
+
+    /* DMA off and back on inside one sample period. A real Paula looks
+     * at AUDxEN only at the end of a period, so the channel never went
+     * idle and carries on with the long sample to its end before taking
+     * the new AUDxLC; a recreation built for a fast CPU (WinUAE's "DMA
+     * wait hack", amigachips' DMAOFF_RESTART) restarts at once. Which a
+     * machine does is reported, not judged. */
+    {
+        uint16_t *a = chip_alloc(2000 * 2), *bb = chip_alloc(16);
+        wrptr(AUD0LC, a);
+        wr16(AUD0LEN, 1000);
+        wr16(AUD0PER, 300);
+        wr16(INTREQ, INTF_AUD0);
+        wr16(DMACON, DMAF_SETCLR | DMAF_AUD0);
+        while (!(rd16(INTREQR) & INTF_AUD0))
+            ;
+        wr16(INTREQ, INTF_AUD0);
+        uint32_t t0 = beam();
+        while (cck_between(t0, beam()) < 3 * 227)
+            ;
+        wr16(DMACON, DMAF_AUD0);
+        wrptr(AUD0LC, bb);
+        wr16(AUD0LEN, 8);
+        t0 = beam();
+        while (cck_between(t0, beam()) < 40)
+            ;
+        wr16(DMACON, DMAF_SETCLR | DMAF_AUD0);
+        uint32_t on = beam();
+        long waited = 0;
+        unsigned frames = 0, lastv = beam_v(on);
+        while (!(rd16(INTREQR) & INTF_AUD0)) {
+            unsigned v = beam_v(beam());
+            if (v < lastv && ++frames == 12)
+                break;
+            lastv = v;
+        }
+        if (frames < 12) {
+            uint32_t got = beam();
+            long pon = (long)beam_v(on) * 227 + (long)beam_h(on);
+            long pgot = (long)beam_v(got) * 227 + (long)beam_h(got);
+            waited = (long)frames * mach.frame * 227 + pgot - pon;
+        } else {
+            waited = -1;
+        }
+        wr16(DMACON, DMAF_AUD0);
+        if (waited < 0)
+            meas("audio.dmaoff", "DMA off and on 40 colour clocks apart: no interrupt in 12 frames");
+        else
+            meas("audio.dmaoff", "DMA off and on 40 colour clocks apart, inside a sample period of 300: "
+                 "the next interrupt %ld colour clocks later -- the channel %s",
+                 waited, waited < 2000 ? "restarted" : "carried on with its sample");
+    }
 }
