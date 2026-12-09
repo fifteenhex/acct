@@ -17,6 +17,9 @@ struct machine {
     unsigned denise_id;     /* DENISEID's low byte; $FF for an OCS Denise */
     unsigned lines;         /* the last line of a long frame + 1: 313 or 263 */
     unsigned frame;         /* lines in a frame as t_beam measured it (lines until then) */
+    unsigned chiprevbits;   /* graphics.library's GfxBase->ChipRevBits0 */
+    unsigned deniseid_w[2]; /* DENISEID's whole word, the first read and the first that differed */
+    int      deniseid_ks;   /* Kickstart 3.1's own test of it passed */
 };
 extern struct machine mach;
 

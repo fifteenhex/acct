@@ -25,6 +25,24 @@ static void identify(void)
     for (int i = 0; i < 16; i++)
         lisa &= (rd16(DENISEID) & 0xFF) == 0xF8;
     mach.aga = lisa;
+    mach.chiprevbits = amigaos_chiprevbits();
+    /* Kickstart 3.1's graphics.library decides there is a Lisa from 17
+     * reads of DENISEID, each after a read of INTENAR, all the same WORD
+     * and none with a low nibble of 9 (what a floating bus would hold
+     * after INTENA was written with 9); otherwise it takes the chip for
+     * an OCS Denise. The same, here, keeping what differed. */
+    {
+        uint16_t first = rd16(DENISEID), d = first;
+        int ok = 1;
+        for (int i = 0; i < 17 && ok; i++) {
+            (void)rd16(INTENAR);
+            d = rd16(DENISEID);
+            ok = d == first && (d & 0xF) != 9;
+        }
+        mach.deniseid_w[0] = first;
+        mach.deniseid_w[1] = d;
+        mach.deniseid_ks = ok;
+    }
     if (mach.aga != amigaos_aga())
         printf("note: graphics.library says %s, DENISEID says %s\n",
                amigaos_aga() ? "AGA" : "not AGA", mach.aga ? "AGA" : "not AGA");

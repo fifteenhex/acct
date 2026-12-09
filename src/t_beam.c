@@ -30,6 +30,18 @@ void t_ident(void)
     else
         info("ident.denise", "DENISEID $%02x, %s", mach.denise_id,
              stable ? "stable (ECS Denise reads $FC)" : "unstable (an OCS Denise)");
+
+    /* What the OS made of it. Kickstart's Lisa test reads the whole word.
+     * graphics.library's ChipRevBits0 gets AA_ALICE and AA_LISA (bits 2, 3)
+     * only from SetChipRev(), which SetPatch calls in a startup-sequence
+     * (graphics.doc, SetChipRev) -- a floppy booted without one leaves
+     * them clear, so that is reported, not checked. */
+    if (mach.aga)
+        check(mach.deniseid_ks, "ident.deniseid.word",
+              "Kickstart's DENISEID test (17 reads after INTENAR, the same word): %s, $%04x then $%04x",
+              mach.deniseid_ks ? "passes" : "fails", mach.deniseid_w[0], mach.deniseid_w[1]);
+    info("ident.gfx", "graphics.library's ChipRevBits0 = $%02x (AA_ALICE and AA_LISA only after "
+         "SetChipRev, which SetPatch calls)", mach.chiprevbits);
 }
 
 void t_beam(void)
