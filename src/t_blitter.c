@@ -391,6 +391,25 @@ void t_blitter(void)
         check(bad < 0, "blit.ecs.bigsize", "BLTSIZV/BLTSIZH, 100 words x 2: %s",
               bad < 0 ? "agrees with the model" : "differs");
     }
+    /* BBUSY from the first read: software that polls DMACONR straight
+     * after BLTSIZE (WaitBlit's dummy read is for the A1000 only) must see
+     * the blitter busy, or a fast CPU writes the next blit's registers
+     * over this one. A blit of 64 x 64 words, then DMACONR read at once,
+     * twice. */
+    {
+        prime();
+        wr16(BLTCON0, 0x09F0); wr16(BLTCON1, 0);
+        wr16(BLTAFWM, 0xFFFF); wr16(BLTALWM, 0xFFFF);
+        wr16(BLTAMOD, 0); wr16(BLTDMOD, 0);
+        wrptr(BLTAPT, src_a);
+        wrptr(BLTDPT, dst);
+        wr16(BLTSIZE, (uint16_t)((8 << 6) | 32));
+        uint16_t r1 = rd16(DMACONR), r2 = rd16(DMACONR);
+        wait_blit();
+        check((r1 & DMAF_BBUSY) && (r2 & DMAF_BBUSY), "blit.bbusy.first",
+              "DMACONR straight after BLTSIZE: BBUSY %s, then %s; set both times expected",
+              (r1 & DMAF_BBUSY) ? "set" : "clear", (r2 & DMAF_BBUSY) ? "set" : "clear");
+    }
     /* THE PIPELINE: the blitter reads A(n+1) before it writes D(n) (HRM,
      * "Pipeline Register": A0 - A1 D0 A2 D1 ...). So an ascending blit
      * whose D runs one word ahead of its A -- data moved right by a word
