@@ -77,6 +77,78 @@ static uint32_t mfm_long(const uint16_t *odd, const uint16_t *even)
     return ((o & 0x55555555u) << 1) | (e & 0x55555555u);
 }
 
+struct trk {
+    int synced, done, found, hdr_ok, dat_ok, trk_ok, dos, track;
+    long lines;
+};
+
+/* One track off the selected drive's head `side` (0 lower, 1 upper), by
+ * DMA word-synced on $4489, its sectors decoded and checked. */
+static struct trk read_track(uint16_t *buf, int side)
+{
+    struct trk r = { 0 };
+    prb((uint8_t)(0xFF & ~PRB_MTR & ~PRB_SEL0 & ~(side ? PRB_SIDE : 0)));
+    lines(2);
+    wr16(DSKLEN, 0x4000);
+    wr16(ADKCON, 0x7F00);
+    wr16(ADKCON, 0x8000 | 0x1000 | 0x0400 | 0x0100);  /* MFMPREC, WORDSYNC, FAST */
+    wr16(DSKSYNC, 0x4489);
+    wrptr(DSKPT, buf);
+    wr16(INTREQ, 0x1002);                /* DSKBLK, DSKSYN */
+    wr16(DMACON, DMAF_SETCLR | DMAF_DISK);
+    wr16(DSKLEN, 0x8000 | TRACK_WORDS);
+    wr16(DSKLEN, 0x8000 | TRACK_WORDS);
+    uint32_t r0 = beam();
+    unsigned f = 0, lastv = beam_v(r0);
+    while (f < 50) {
+        uint16_t rq = rd16(INTREQR);
+        r.synced |= (rq & 0x1000) != 0;
+        if (rq & 0x0002) { r.done = 1; break; }
+        unsigned v = beam_v(beam());
+        if (v < lastv) f++;
+        lastv = v;
+    }
+    uint32_t r1 = beam();
+    wr16(DSKLEN, 0x4000);
+    wr16(DMACON, DMAF_DISK);
+    r.lines = (long)f * mach.frame + (long)beam_v(r1) - (long)beam_v(r0);
+    r.track = -1;
+    if (!r.done)
+        return r;
+    unsigned seen = 0;
+    for (int i = 0; i + 4 + 544 < TRACK_WORDS; i++) {
+        if (buf[i] != 0x4489 || (i + 1 < TRACK_WORDS && buf[i + 1] == 0x4489))
+            continue;
+        const uint16_t *p = &buf[i + 1];
+        uint32_t info = mfm_long(p, p + 2);
+        uint32_t hsum = 0, dsum = 0;
+        for (int k = 0; k < 10; k++)
+            hsum ^= ((uint32_t)p[2 * k] << 16) | p[2 * k + 1];
+        hsum &= 0x55555555u;
+        uint32_t hck = mfm_long(p + 20, p + 22);
+        uint32_t dck = mfm_long(p + 24, p + 26);
+        const uint16_t *d = p + 28;
+        for (int k = 0; k < 256; k++)
+            dsum ^= ((uint32_t)d[2 * k] << 16) | d[2 * k + 1];
+        dsum &= 0x55555555u;
+        unsigned fmt = info >> 24, trk = (info >> 16) & 0xFF, sec = (info >> 8) & 0xFF;
+        if (fmt != 0xFF || sec > 10 || (seen & (1u << sec)))
+            continue;
+        seen |= 1u << sec;
+        r.found++;
+        r.hdr_ok += hsum == hck;
+        r.dat_ok += dsum == dck;
+        if (r.track < 0) r.track = (int)trk;
+        r.trk_ok += (int)trk == r.track;
+        if (sec == 0 && dsum == dck) {
+            uint32_t first = mfm_long(d, d + 256);
+            r.dos = (first >> 8) == 0x444F53;    /* "DOS" */
+        }
+        i += 540;
+    }
+    return r;
+}
+
 void t_disk(void)
 {
     chip_reset();
@@ -122,84 +194,55 @@ void t_disk(void)
     lines(10);
 
     /* ---- one track by DMA, word-synced on $4489 ---- */
-    wr16(DSKLEN, 0x4000);
-    wr16(ADKCON, 0x7F00);
-    wr16(ADKCON, 0x8000 | 0x1000 | 0x0400 | 0x0100);  /* MFMPREC, WORDSYNC, FAST */
-    wr16(DSKSYNC, 0x4489);
-    wrptr(DSKPT, buf);
-    wr16(INTREQ, 0x1002);                /* DSKBLK, DSKSYN */
-    wr16(DMACON, DMAF_SETCLR | DMAF_DISK);
-    wr16(DSKLEN, 0x8000 | TRACK_WORDS);
-    wr16(DSKLEN, 0x8000 | TRACK_WORDS);
-    uint32_t r0 = beam();
-    unsigned f = 0, lastv = beam_v(r0);
-    int synced = 0, done = 0;
-    while (f < 50) {
-        uint16_t rq = rd16(INTREQR);
-        synced |= (rq & 0x1000) != 0;
-        if (rq & 0x0002) { done = 1; break; }
-        unsigned v = beam_v(beam());
-        if (v < lastv) f++;
-        lastv = v;
-    }
-    uint32_t r1 = beam();
-    wr16(DSKLEN, 0x4000);
-    wr16(DMACON, DMAF_DISK);
-    check(synced, "disk.dsksyn", "DSKSYN set when the sync word went by");
-    check(done, "disk.dskblk", "DSKBLK at the end of a %d-word read%s", TRACK_WORDS,
-          done ? "" : " (it never came)");
-    if (done) {
-        long lns = (long)f * mach.frame + (long)beam_v(r1) - (long)beam_v(r0);
-        meas("disk.read.time", "a %d-word read took %ld lines (%ld.%02ld frames)",
-             TRACK_WORDS, lns, lns / mach.frame, (lns % mach.frame) * 100 / mach.frame);
+    {
+        struct trk r = read_track(buf, 0);
+        check(r.synced, "disk.dsksyn", "DSKSYN set when the sync word went by");
+        check(r.done, "disk.dskblk", "DSKBLK at the end of a %d-word read%s", TRACK_WORDS,
+              r.done ? "" : " (it never came)");
+        if (r.done)
+            meas("disk.read.time", "a %d-word read took %ld lines (%ld.%02ld frames)",
+                 TRACK_WORDS, r.lines, r.lines / mach.frame, (r.lines % mach.frame) * 100 / mach.frame);
+        check(r.found == 11, "disk.sectors", "%d of the 11 sectors of track 0 found", r.found);
+        check(r.found && r.hdr_ok == r.found && r.dat_ok == r.found, "disk.checksums",
+              "header checksums %d, data checksums %d right of %d", r.hdr_ok, r.dat_ok, r.found);
+        check(r.found && r.trk_ok == r.found && r.track == 0, "disk.trackno", "%d of %d sectors say track %d, 0 expected", r.trk_ok, r.found, r.track);
+        check(r.dos, "disk.bootblock", "sector 0 begins with \"DOS\"");
     }
 
-    /* ---- the sectors ---- */
+    /* ---- every track: all 80 cylinders, both heads ----
+     * Each read must give the eleven sectors of that track with both
+     * checksums right and the track number in the header -- which is
+     * what a game loading a whole disk does, and what one drive's worth
+     * of wrong track buffering would break. */
     {
-        int found = 0, hdr_ok = 0, dat_ok = 0, trk_ok = 0;
-        unsigned seen = 0;
-        int dos = 0;
-        for (int i = 0; i + 4 + 544 < TRACK_WORDS; i++) {
-            if (buf[i] != 0x4489 || (i + 1 < TRACK_WORDS && buf[i + 1] == 0x4489))
-                continue;
-            /* buf[i] is the last sync word; the sector follows */
-            const uint16_t *p = &buf[i + 1];
-            uint32_t info = mfm_long(p, p + 2);
-            uint32_t hsum = 0, dsum = 0;
-            for (int k = 0; k < 10; k++)
-                hsum ^= ((uint32_t)p[2 * k] << 16) | p[2 * k + 1];
-            hsum &= 0x55555555u;
-            uint32_t hck = mfm_long(p + 20, p + 22);
-            uint32_t dck = mfm_long(p + 24, p + 26);
-            const uint16_t *d = p + 28;
-            for (int k = 0; k < 256; k++)
-                dsum ^= ((uint32_t)d[2 * k] << 16) | d[2 * k + 1];
-            dsum &= 0x55555555u;
-            unsigned fmt = info >> 24, trk = (info >> 16) & 0xFF, sec = (info >> 8) & 0xFF;
-            if (fmt != 0xFF || sec > 10 || (seen & (1u << sec)))
-                continue;
-            seen |= 1u << sec;
-            found++;
-            hdr_ok += hsum == hck;
-            dat_ok += dsum == dck;
-            trk_ok += trk == 0;
-            if (sec == 0 && dsum == dck) {
-                uint32_t first = mfm_long(d, d + 256);
-                dos = (first >> 8) == 0x444F53;    /* "DOS" */
+        int good = 0, first_bad = -1, cyl = 0;
+        struct trk bad = { 0 };
+        for (cyl = 0; cyl < 80; cyl++) {
+            if (cyl) step(0);
+            for (int side = 0; side < 2; side++) {
+                struct trk r = read_track(buf, side);
+                int t = cyl * 2 + side;
+                int ok = r.done && r.found == 11 && r.hdr_ok == 11 && r.dat_ok == 11 && r.trk_ok == 11;
+                if (r.found) ok &= r.track == t;
+                if (ok) good++;
+                else if (first_bad < 0) { first_bad = t; bad = r; }
             }
-            i += 540;
         }
-        check(found == 11, "disk.sectors", "%d of the 11 sectors of track 0 found", found);
-        check(found && hdr_ok == found && dat_ok == found, "disk.checksums",
-              "header checksums %d, data checksums %d right of %d", hdr_ok, dat_ok, found);
-        check(found && trk_ok == found, "disk.trackno", "%d of %d sectors say track 0", trk_ok, found);
-        check(dos, "disk.bootblock", "sector 0 begins with \"DOS\"");
+        steps -= 79;                    /* the head is on cylinder 79 now */
+        if (first_bad < 0)
+            pass("disk.alltracks", "all 160 tracks read whole: 11 sectors, both checksums, the right track number");
+        else
+            fail("disk.alltracks", "%d of 160 tracks read whole; the first bad is %d: %d sectors, "
+                 "%d/%d checksums, %d with its number (it said %d)", good, first_bad, bad.found,
+                 bad.hdr_ok, bad.dat_ok, bad.trk_ok, bad.track);
     }
 
 out:
     /* back to where the head was, and the motor off */
     for (int i = 0; i < steps; i++)
         step(0);
+    for (int i = 0; i > steps; i--)
+        step(1);
     motor(0);
     prb(0xFF);
     prb(prb_saved);
