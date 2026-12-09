@@ -52,6 +52,7 @@ int main(void)
     t_cia2();
     t_audio();
     t_collide();
+    t_sprite();
     give();
 
     report_print();

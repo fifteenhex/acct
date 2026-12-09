@@ -103,6 +103,24 @@ static void sprite_column(uint16_t *list)
     wr16(COLOR00 + 34, 0xF00);       /* sprite 0: red */
 }
 
+/* ---- 3: the same in hires ----
+ * Hires, one plane, DDFSTRT $3C: playfield column 200 (hires pixels) and
+ * a sprite at HSTART $81 + 100 (lores) -- the same place on the screen.
+ */
+static void sprite_column_hires(uint16_t *list)
+{
+    sprite_column(list);
+    uint8_t *pl = chip_alloc(80 * 256);
+    for (int y = 0; y < 256; y++)
+        pl[80 * y + 200 / 8] = (uint8_t)(0x80 >> (200 % 8));
+    uint32_t a = (uint32_t)pl;
+    list[1] = (uint16_t)(a >> 16);
+    list[3] = (uint16_t)a;
+    wr16(DDFSTRT, 0x003C);
+    wr16(DDFSTOP, 0x00D4);
+    wr16(BPLCON0, 0x9200);
+}
+
 static const struct screen screens[] = {
     { "fetch-boundary",
       "top half solid yellow, bottom half solid blue, NO thin black or blue\n"
@@ -113,6 +131,10 @@ static const struct screen screens[] = {
       "one red vertical line on black with NO white beside it: sprite 0 at\n"
       "    HSTART $81+100 exactly covers playfield column 100 (lores, DDFSTRT $38)",
       0, sprite_column },
+    { "sprite-column-hires",
+      "the same in hires (DDFSTRT $3C, column 200 of 640): the red line covers\n"
+      "    the white one",
+      0, sprite_column_hires },
 };
 #define NSCREENS (int)(sizeof screens / sizeof screens[0])
 

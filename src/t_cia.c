@@ -62,9 +62,9 @@ void t_cia(void)
     uint32_t b1 = beam();
     cia_wr(CIAB_BASE, CIA_CRB, 0x00);
     long cck = cck_between(b0, b1);
-    check(cck >= 5L * n - 40 && cck <= 5L * n + 80, "cia.b.timerb",
-          "a one-shot of %ld E clocks took %ld colour clocks, %ld expected",
-          n, cck, 5L * n);
+    check(cck >= 5L * (n + 1) - 10 && cck <= 5L * (n + 1) + 40, "cia.b.timerb",
+          "a one-shot loaded with %ld took %ld colour clocks, %ld (N + 1 E clocks) expected",
+          n, cck, 5L * (n + 1));
 }
 
 /* CIA-B's timer B counting timer A's underflows (CRB INMODE %10), and
@@ -86,9 +86,11 @@ void t_cia2(void)
         uint32_t b1 = beam();
         cia_wr(CIAB_BASE, CIA_CRA, 0x00);
         cia_wr(CIAB_BASE, CIA_CRB, 0x00);
-        long c = cck_between(b0, b1), want = 20L * 101 * 5;
-        check(c >= want - 120 && c <= want + 600, "cia.b.cascade",
-              "timer B counting 20 underflows of a 100-count timer A took %ld colour clocks, %ld expected",
+        /* N + 1 counts of each: B loaded with 20 waits for 21 of A's
+         * underflows, each 101 E clocks */
+        long c = cck_between(b0, b1), want = 21L * 101 * 5;
+        check(c >= want - 30 && c <= want + 60, "cia.b.cascade",
+              "timer B (20) counting underflows of timer A (100) took %ld colour clocks, %ld expected",
               c, want);
     } else {
         info("cia.b.cascade", "a timer is running, so left alone");

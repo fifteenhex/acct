@@ -88,8 +88,11 @@ static void cia_periodic(unsigned long cia, int level, uint16_t intbit, const ch
      * be long by however late the 68k took that interrupt */
     long avg = nev > 1 ? (long)last / (long)(nev - 1) : 0;
     snprintf(nm, sizeof nm, "%s.period", name);
-    check(nev > 2 && avg >= 5 * n - 3 && avg <= 5 * n + 3, nm,
-          "%u intervals averaging %ld colour clocks, %ld expected", nev ? nev - 1 : 0, avg, 5 * n);
+    /* an 8520 timer loaded with N counts N + 1 E clocks: down to 0, then
+     * the reload */
+    check(nev > 2 && avg >= 5 * (n + 1) - 3 && avg <= 5 * (n + 1) + 3, nm,
+          "%u intervals averaging %ld colour clocks, %ld expected", nev ? nev - 1 : 0, avg,
+          5 * (n + 1));
     snprintf(nm, sizeof nm, "%s.jitter", name);
     meas(nm, "intervals %ld..%ld colour clocks: how late the 68k takes it varies by %ld",
          nev > 1 ? minp : 0, maxp, nev > 1 ? maxp - minp : 0);

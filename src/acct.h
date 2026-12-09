@@ -69,6 +69,7 @@ void t_audio(void);
 void t_collide(void);
 void t_irq(void);
 void t_cia2(void);
+void t_sprite(void);
 
 /* visual.c: screens for what software cannot read back. */
 void visual_list(void);     /* print what each screen should look like */
