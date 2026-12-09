@@ -44,8 +44,9 @@ static void identify(void)
         mach.deniseid_ks = ok;
     }
     if (mach.aga != amigaos_aga())
-        printf("note: graphics.library says %s, DENISEID says %s\n",
-               amigaos_aga() ? "AGA" : "not AGA", mach.aga ? "AGA" : "not AGA");
+        printf("note: graphics.library says %s, DENISEID says %s%s\n",
+               amigaos_aga() ? "AGA" : "not AGA", mach.aga ? "AGA" : "not AGA",
+               mach.aga ? " (no SetPatch has run SetChipRev)" : "");
 }
 
 int main(void)
