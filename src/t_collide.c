@@ -136,6 +136,18 @@ static int locate(const struct pf *c)
                 break;
             }
     }
+    /* a solid plane: where it ENDS as well, the same way from the right */
+    int last = 1000;
+    if (c->w == SOLID && found != 1000)
+        for (int x = base + 224; x >= base - 224 && last == 1000; x -= 16) {
+            if (!hit((unsigned)x, 0xFFFF))
+                continue;
+            for (int f = x + 15; f >= x; f--)
+                if (hit((unsigned)f, fine)) {
+                    last = f - base;
+                    break;
+                }
+        }
     wr16(DMACON, DMAF_COPPER | DMAF_RASTER | DMAF_SPRITE);
     wr16(BPLCON0, 0x0200);
     if (mach.aga)
@@ -145,6 +157,9 @@ static int locate(const struct pf *c)
     if (found == 1000)
         fail(name, "no sprite position collides with the playfield pixel (CLXDAT bits seen $%04x)",
              seen);
+    else if (c->w == SOLID)
+        meas(name, "the solid playfield collides from sprite x $%03x to $%03x (%d lores pixels)",
+             (unsigned)(base + found), (unsigned)(base + last), last - found + 1);
     else
         meas(name, "playfield pixel %u is at sprite x $%03x: offset %+d", COLUMN,
              (unsigned)(base + found), found);
@@ -203,9 +218,11 @@ void t_collide(void)
          * and FMODE 0 whether it is the fetch mode */
         { "shres.fm3.solid",  0x1240, 3, 0x38, 0xD0, 0x0000, 2, 0, SOLID },
         { "shres.fm0",        0x1240, 0, 0x38, 0xD0, 0x0000, 2, 0, 0 },
+        { "shres.fm0.solid",  0x1240, 0, 0x38, 0xD0, 0x0000, 2, 0, SOLID },
+        { "lores.fm3.solid",  0x1200, 3, 0x38, 0xD0, 0x0000, 0, 0, SOLID },
     };
-    int o[10];
-    for (int i = 0; i < 10; i++)
+    int o[12];
+    for (int i = 0; i < 12; i++)
         o[i] = locate(&aga[i]);
     if (o[1] != 1000 && o[4] != 1000)
         check(o[4] - o[1] == 16, "collide.fm3.scroll",
