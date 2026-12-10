@@ -19,7 +19,7 @@ its window.
 | test | how | kind |
 | --- | --- | --- |
 | `ident` | Agnus/Alice ID in VPOSR, DENISEID (Lisa reads $F8) | PASS/FAIL, INFO |
-| `beam` | the last colour clock of a line, VERTB at line 0, LOF with and without LACE, the interlaced field lengths, ECS BEAMCON0's PAL bit (frame length and last colour clock of the other standard) | PASS/FAIL; a non-interlaced frame's length is MEAS |
+| `beam` | the last colour clock of a line, VERTB at line 0, LOF with and without LACE, the interlaced field lengths, ECS BEAMCON0's PAL bit (frame length and last colour clock of the other standard), VARBEAMEN with HTOTAL/VTOTAL | PASS/FAIL; a non-interlaced frame's length is MEAS |
 | `irq` | every INTREQ and INTENA bit sets and clears, each source at its HRM level, INTEN, the order three pending levels are taken in, CIA timer interrupts at levels 2 and 6, the blitter's interrupt against BBUSY | PASS/FAIL; how late the 68k takes VERTB and the CIAs is MEAS |
 | `copper` | WAIT at five positions (one past line 255), SKIP taken and not, COPJMP2 from a list, the danger bit both ways, a MOVE's speed, the blitter-finished-disable bit both ways, the WAIT mask | PASS/FAIL, the CPU polling INTREQ's COPER |
 | `blit` | BBUSY from the first read; area mode against a model of the blitter: random blits ascending, descending, BLTADAT as A, cookie-cut, inclusive and exclusive fill, ECS BLTSIZV/BLTSIZH and BLTCON0L, a move one word right in place (the pipeline); line mode in every octant, with SING and XOR; every destination word and the words around it, and BZERO | PASS/FAIL; the time per word for six channel combinations, and with six lores or four hires planes fetching, is MEAS |

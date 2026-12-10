@@ -158,5 +158,41 @@ void t_beam(void)
               other, want, mach.frame);
         unsigned hw = mach.pal ? 0xE3u : 0xE2u;
         check(mh2 == hw, "beam.beamcon0.hmax", "and the last colour clock $%02x, $%02x expected", mh2, hw);
+
+        /* VARBEAMEN (BEAMCON0 bit 7): the beam counts to HTOTAL and
+         * VTOTAL instead of the standard's totals -- each names the last
+         * count, so a line is HTOTAL + 1 colour clocks and a frame VTOTAL
+         * + 1 lines (ECS hardware notes). LOLDIS keeps every line the
+         * same length. 200 lines of 179 colour clocks, then back. HTOTAL
+         * is even: the CPU's chip bus cycles fall on even colour clocks,
+         * so an odd last count is never seen in VHPOSR (the A4000 build
+         * shows $B0 for HTOTAL $B1). */
+        wr16(0x1C0, 0x00B2);                /* HTOTAL */
+        wr16(0x1C8, 199);                   /* VTOTAL */
+        wr16(BEAMCON0, (uint16_t)((mach.pal ? 0x0020 : 0) | 0x0080 | 0x0800));
+        for (int k = 0; k < 3; k++) {       /* frames end at the new total */
+            unsigned v0 = beam_v(beam());
+            while (beam_v(beam()) >= v0 && beam_v(beam()) != 0)
+                ;
+        }
+        unsigned mv3 = 0, mh3 = 0, w3 = 0, lv3 = beam_v(beam());
+        while (w3 < 6) {
+            uint32_t bb = beam();
+            unsigned v = beam_v(bb), h = beam_h(bb);
+            if (v < lv3) w3++;
+            lv3 = v;
+            if (v > mv3) mv3 = v;
+            if (h > mh3) mh3 = h;
+        }
+        for (long i = 0; i < 200000; i++) {
+            unsigned h = rd16(VHPOSR) & 0xFF;
+            if (h > mh3) mh3 = h;
+        }
+        wr16(BEAMCON0, mach.pal ? 0x0020 : 0x0000);
+        wait_frame();
+        wait_frame();
+        check(mv3 + 1 == 200 && mh3 == 0xB2, "beam.varbeam",
+              "VARBEAMEN with VTOTAL 199 and HTOTAL $B2: frames of %u lines, last colour clock $%02x "
+              "(200 and $B2 expected)", mv3 + 1, mh3);
     }
 }
