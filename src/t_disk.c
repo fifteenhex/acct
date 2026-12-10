@@ -29,6 +29,7 @@
 #define TRACK_WORDS 0x1900              /* 12800 bytes, more than a track */
 
 static uint8_t prb_saved;
+static uint8_t selbit = PRB_SEL0;    /* the drive being driven: /SEL0 or /SEL1 */
 
 static void lines(unsigned n)
 {
@@ -49,14 +50,14 @@ static void motor(int on)
 {
     uint8_t base = (uint8_t)(0xFF & ~(on ? PRB_MTR : 0));
     prb(base);
-    prb((uint8_t)(base & ~PRB_SEL0));
+    prb((uint8_t)(base & ~selbit));
     prb(base);
-    prb((uint8_t)(base & ~PRB_SEL0));      /* stay selected */
+    prb((uint8_t)(base & ~selbit));      /* stay selected */
 }
 
 static void step(int outward)
 {
-    uint8_t sel = (uint8_t)(0xFF & ~PRB_MTR & ~PRB_SEL0);
+    uint8_t sel = (uint8_t)(0xFF & ~PRB_MTR & ~selbit);
     uint8_t dir = outward ? sel : (uint8_t)(sel & ~PRB_DIR);   /* /DIR low = inward */
     prb(dir);
     lines(1);
@@ -87,7 +88,7 @@ struct trk {
 static struct trk read_track(uint16_t *buf, int side)
 {
     struct trk r = { 0 };
-    prb((uint8_t)(0xFF & ~PRB_MTR & ~PRB_SEL0 & ~(side ? PRB_SIDE : 0)));
+    prb((uint8_t)(0xFF & ~PRB_MTR & ~selbit & ~(side ? PRB_SIDE : 0)));
     lines(2);
     wr16(DSKLEN, 0x4000);
     wr16(ADKCON, 0x7F00);
@@ -149,6 +150,67 @@ static struct trk read_track(uint16_t *buf, int side)
     return r;
 }
 
+/* Every track: all 80 cylinders, both heads, from cylinder 0. Each read
+ * must give the eleven sectors of that track with both checksums right
+ * and the track number in the header -- what a game loading a whole disk
+ * does, and what one drive's worth of wrong track buffering would break.
+ * Leaves the head on cylinder 79. */
+static void sweep(uint16_t *buf, const char *name)
+{
+    int good = 0, first_bad = -1;
+    struct trk bad = { 0 };
+    for (int cyl = 0; cyl < 80; cyl++) {
+        if (cyl) step(0);
+        for (int side = 0; side < 2; side++) {
+            struct trk r = read_track(buf, side);
+            int t = cyl * 2 + side;
+            int ok = r.done && r.found == 11 && r.hdr_ok == 11 && r.dat_ok == 11 && r.trk_ok == 11;
+            if (r.found) ok &= r.track == t;
+            if (ok) good++;
+            else if (first_bad < 0) { first_bad = t; bad = r; }
+        }
+    }
+    if (first_bad < 0)
+        pass(name, "all 160 tracks read whole: 11 sectors, both checksums, the right track number");
+    else
+        fail(name, "%d of 160 tracks read whole; the first bad is %d: %d sectors, "
+             "%d/%d checksums, %d with its number (it said %d)", good, first_bad, bad.found,
+             bad.hdr_ok, bad.dat_ok, bad.trk_ok, bad.track);
+}
+
+/* DF1, if there is a disk in it: the same sweep through /SEL1, so a disk
+ * a game loads from a second drive is checked as well. Nothing is
+ * reported as a fault when there is no drive or no disk. */
+static void df1(uint16_t *buf)
+{
+    selbit = 0x10;
+    motor(1);
+    lines(mach.frame * 25);
+    int steps = 0;
+    while (!at_track0() && steps < 90) {
+        step(1);
+        steps++;
+    }
+    if (!at_track0()) {
+        info("disk.df1", "no /TK0 from DF1 in 90 steps: no second drive");
+    } else {
+        struct trk r = read_track(buf, 0);
+        if (!r.found)
+            info("disk.df1", "DF1 answers but track 0 has no sectors: no disk in it");
+        else {
+            sweep(buf, "disk.df1.alltracks");
+            steps -= 79;
+        }
+    }
+    for (int i = 0; i < steps; i++)
+        step(0);
+    for (int i = 0; i > steps; i--)
+        step(1);
+    motor(0);
+    prb(0xFF);
+    selbit = PRB_SEL0;
+}
+
 void t_disk(void)
 {
     chip_reset();
@@ -190,7 +252,7 @@ void t_disk(void)
     check(at_track0(), "disk.track0", "/TK0 after %d steps outward", steps);
     if (!at_track0())
         goto out;
-    prb((uint8_t)(0xFF & ~PRB_MTR & ~PRB_SEL0));    /* side 0 (/SIDE high), selected */
+    prb((uint8_t)(0xFF & ~PRB_MTR & ~selbit));    /* side 0 (/SIDE high), selected */
     lines(10);
 
     /* ---- one track by DMA, word-synced on $4489 ---- */
@@ -209,33 +271,9 @@ void t_disk(void)
         check(r.dos, "disk.bootblock", "sector 0 begins with \"DOS\"");
     }
 
-    /* ---- every track: all 80 cylinders, both heads ----
-     * Each read must give the eleven sectors of that track with both
-     * checksums right and the track number in the header -- which is
-     * what a game loading a whole disk does, and what one drive's worth
-     * of wrong track buffering would break. */
-    {
-        int good = 0, first_bad = -1, cyl = 0;
-        struct trk bad = { 0 };
-        for (cyl = 0; cyl < 80; cyl++) {
-            if (cyl) step(0);
-            for (int side = 0; side < 2; side++) {
-                struct trk r = read_track(buf, side);
-                int t = cyl * 2 + side;
-                int ok = r.done && r.found == 11 && r.hdr_ok == 11 && r.dat_ok == 11 && r.trk_ok == 11;
-                if (r.found) ok &= r.track == t;
-                if (ok) good++;
-                else if (first_bad < 0) { first_bad = t; bad = r; }
-            }
-        }
-        steps -= 79;                    /* the head is on cylinder 79 now */
-        if (first_bad < 0)
-            pass("disk.alltracks", "all 160 tracks read whole: 11 sectors, both checksums, the right track number");
-        else
-            fail("disk.alltracks", "%d of 160 tracks read whole; the first bad is %d: %d sectors, "
-                 "%d/%d checksums, %d with its number (it said %d)", good, first_bad, bad.found,
-                 bad.hdr_ok, bad.dat_ok, bad.trk_ok, bad.track);
-    }
+    /* ---- every track: all 80 cylinders, both heads ---- */
+    sweep(buf, "disk.alltracks");
+    steps -= 79;                        /* the head is on cylinder 79 now */
 
 out:
     /* back to where the head was, and the motor off */
@@ -245,6 +283,7 @@ out:
         step(1);
     motor(0);
     prb(0xFF);
+    df1(buf);
     prb(prb_saved);
     wr16(ADKCON, 0x7F00);
 }

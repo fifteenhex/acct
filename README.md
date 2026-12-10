@@ -31,7 +31,7 @@ its window.
 | `ddf` | words a plane a line for a DDFSTRT/DDFSTOP pair, from where a pixel past the first line's fetch shows on the second; the same with a positive and a negative BPL1MOD | the standard screens are PASS/FAIL; a DDFSTOP in the middle of a fetch block is MEAS |
 | `sprite` | VSTART and VSTOP against the beam, the window's top and left edge, the modulo, sprite against sprite in CLXDAT, one sprite shown twice on a line by the copper and twice down the screen from one list, a sprite armed and disarmed by the CPU, ENSP, matching on zero, playfield against playfield and PF2's scroll, AGA sprite width and SPRES | PASS/FAIL |
 | `aga` | Lisa's colour table read back with BPLCON2's RDRAM: high and low nibbles (LOCT) in three banks, a LOCT-clear write setting both, and RDRAM stopping writes | PASS/FAIL |
-| `disk` | DF0 by the CIA lines: /RDY, stepping to /TK0, a DMA read word-synced on $4489 with DSKSYN and DSKBLK, the eleven sectors of track 0 decoded and checksummed, then all 160 tracks read the same way | PASS/FAIL; /RDY's delay and the read time are MEAS |
+| `disk` | DF0 by the CIA lines: /RDY, stepping to /TK0, a DMA read word-synced on $4489 with DSKSYN and DSKBLK, the eleven sectors of track 0 decoded and checksummed, then all 160 tracks read the same way, and DF1's too when it holds a disk | PASS/FAIL; /RDY's delay and the read time are MEAS |
 | `input` | JOYTEST against JOY0DAT/JOY1DAT, POTGO and POTxDAT | PASS/FAIL, MEAS |
 
 Then the **visual screens**, for what no register reads back. Each is
