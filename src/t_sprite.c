@@ -20,6 +20,10 @@
 static uint8_t  *pl[8];
 static uint16_t *spr[8], *list;
 static unsigned  spr_words = 1;         /* the sprite fetch width in words */
+/* the sprite x that meets lores column 0 of the standard window: the HRM
+ * says $81, the window's own HSTART; a real A4000 says $80. Measured
+ * first, so the tests below ask about sprites and not about this. */
+static int       x0 = 0x81;
 
 static void px(int plane, int row, int col)
 {
@@ -124,6 +128,22 @@ void t_sprite(void)
     wr16(COLOR00 + 2, 0xFFF);
     wr16(COLOR00 + 34, 0xF00);
 
+    /* ---- where a sprite meets column 100 of the window ---- */
+    clear_planes();
+    px(0, 0x50 - TOP, 100);
+    show(0x1200, 1, 0x0041);
+    x0 = 0x81;
+    for (int d = -4; d <= 4; d++) {
+        sprite(0, (unsigned)(0x81 + 100 + d), 0x50, 0x51, 0x8000, 0);
+        if (frame_clx() & 0x0002) {
+            x0 = 0x81 + d;
+            break;
+        }
+    }
+    hide();
+    meas("sprite.x0", "a sprite at x $%03x meets column 100 of a window from $81: column 0 is "
+         "sprite x $%03x (the HRM: $081)", (unsigned)x0 + 100, (unsigned)x0);
+
     /* ---- VSTART and VSTOP ----
      * One playfield pixel on line $50; a one-line sprite over its column
      * at VSTART from $4E to $52. The sprite's first line is VSTART and its
@@ -133,15 +153,15 @@ void t_sprite(void)
     show(0x1200, 1, 0x0041);
     int first = -1, hits = 0;
     for (unsigned v = 0x4E; v <= 0x52; v++) {
-        sprite(0, 0x81 + 100, v, v + 1, 0x8000, 0);
+        sprite(0, x0 + 100, v, v + 1, 0x8000, 0);
         if (frame_clx() & 0x0002) { hits++; if (first < 0) first = (int)v; }
     }
     check(hits == 1 && first == 0x50, "sprite.vstart",
           "a one-line sprite meets a pixel on line $50 at VSTART $%02x (%d hit%s); $50 expected",
           first < 0 ? 0 : first, hits, hits == 1 ? "" : "s");
-    sprite(0, 0x81 + 100, 0x4D, 0x50, 0x8000, 0);
+    sprite(0, x0 + 100, 0x4D, 0x50, 0x8000, 0);
     int stop_excl = !(frame_clx() & 0x0002);
-    sprite(0, 0x81 + 100, 0x4D, 0x51, 0x8000, 0);
+    sprite(0, x0 + 100, 0x4D, 0x51, 0x8000, 0);
     int stop_incl = (frame_clx() & 0x0002) != 0;
     check(stop_excl && stop_incl, "sprite.vstop",
           "VSTOP $50 stops before line $50 (%s), VSTOP $51 covers it (%s)",
@@ -173,7 +193,7 @@ void t_sprite(void)
         *p++ = 0xFFFF; *p++ = 0xFFFE;
         int f2 = -1, h2 = 0;
         for (unsigned v = 0x4E; v <= 0x52; v++) {
-            sprite(0, 0x81 + 100, v, v + 1, 0x8000, 0);
+            sprite(0, x0 + 100, v, v + 1, 0x8000, 0);
             if (frame_clx() & 0x0002) { h2++; if (f2 < 0) f2 = (int)v; }
         }
         check(h2 == 1 && f2 == 0x50, "sprite.vstart.beam",
@@ -188,20 +208,20 @@ void t_sprite(void)
     clear_planes();
     for (int r = 0; r < ROWS; r++) px(0, r, 100);
     show(0x1200, 1, 0x0041);
-    sprite(0, 0x81 + 100, TOP - 1, TOP, 0x8000, 0);
+    sprite(0, x0 + 100, TOP - 1, TOP, 0x8000, 0);
     int above = (frame_clx() & 0x0002) != 0;
-    sprite(0, 0x81 + 100, TOP, TOP + 1, 0x8000, 0);
+    sprite(0, x0 + 100, TOP, TOP + 1, 0x8000, 0);
     int at_top = (frame_clx() & 0x0002) != 0;
     check(!above && at_top, "display.diw.top",
           "line $2B (above the window) %s, line $2C (its first) %s; only the second expected",
           above ? "collides" : "does not", at_top ? "collides" : "does not");
     /* the left edge: a window starting 50 pixels in hides column 40 */
-    wr16(DIWSTRT, (TOP << 8) | (0x81 + 50));
+    wr16(DIWSTRT, (TOP << 8) | (0x81 + 50));  /* window */
     clear_planes();
     for (int r = 0; r < ROWS; r++) { px(0, r, 40); px(0, r, 60); }
-    sprite(0, 0x81 + 40, 0x60, 0x61, 0x8000, 0);
+    sprite(0, x0 + 40, 0x60, 0x61, 0x8000, 0);
     int c40 = (frame_clx() & 0x0002) != 0;
-    sprite(0, 0x81 + 60, 0x60, 0x61, 0x8000, 0);
+    sprite(0, x0 + 60, 0x60, 0x61, 0x8000, 0);
     int c60 = (frame_clx() & 0x0002) != 0;
     check(!c40 && c60, "display.diw.left",
           "with the window from $%02x, column 40 %s and column 60 %s; only 60 expected",
@@ -216,9 +236,9 @@ void t_sprite(void)
     px(0, 1, 130);
     show(0x1200, 1, 0x0041);
     wr16(BPL1MOD, STRIDE);
-    sprite(0, 0x81 + 120, TOP + 1, TOP + 2, 0x8000, 0);
+    sprite(0, x0 + 120, TOP + 1, TOP + 2, 0x8000, 0);
     int right = (frame_clx() & 0x0002) != 0;
-    sprite(0, 0x81 + 130, TOP + 1, TOP + 2, 0x8000, 0);
+    sprite(0, x0 + 130, TOP + 1, TOP + 2, 0x8000, 0);
     int decoy = (frame_clx() & 0x0002) != 0;
     check(right && !decoy, "display.modulo",
           "with BPL1MOD 40 the second line shows row 2 (%s), not row 1 (%s)",
@@ -251,7 +271,7 @@ void t_sprite(void)
         clear_planes();
         px(0, 0x60 - TOP, 199);
         show(0x1200, 1, 0x0041);
-        sprite(0, 0x81 + 61, 0x60, 0x61, 0x8000, 0);
+        sprite(0, x0 + 61, 0x60, 0x61, 0x8000, 0);
         int alone = (frame_clx() & 0x0002) != 0;
         uint16_t *p = list;
         for (int s2 = 0; s2 < 8; s2++) {
@@ -262,7 +282,7 @@ void t_sprite(void)
         uint32_t z = (uint32_t)pl[0];
         *p++ = BPL1PT; *p++ = (uint16_t)(z >> 16); *p++ = BPL1PT + 2; *p++ = (uint16_t)z;
         *p++ = 0x6071; *p++ = 0xFFFE;                     /* WAIT line $60, clock $70 */
-        *p++ = SPR0POS; *p++ = (uint16_t)((0x60 << 8) | ((0x81 + 199) >> 1));
+        *p++ = SPR0POS; *p++ = (uint16_t)((0x60 << 8) | ((x0 + 199) >> 1));
         *p++ = 0xFFFF; *p++ = 0xFFFE;
         int twice = (frame_clx() & 0x0002) != 0;
         hide();
@@ -289,7 +309,7 @@ void t_sprite(void)
             unsigned v2 = k ? 0x62 : 0x63;
             for (int l = 0; l < 5; l++) {
                 uint16_t *q = spr[0];
-                unsigned x = 0x81 + 100;
+                unsigned x = (unsigned)x0 + 100;
                 memset(q, 0, (2 + 2 * 16 + 2) * 4 * 2);
                 *q++ = (uint16_t)((0x60 << 8) | (x >> 1)); *q++ = (uint16_t)((0x62 << 8) | (x & 1));
                 *q++ = 0; *q++ = 0;                     /* line $60: nothing */
@@ -325,7 +345,7 @@ void t_sprite(void)
         off(0);
         show(0x1200, 1, 0x0041);
         wr16(DMACON, DMAF_SPRITE);
-        unsigned x = 0x81 + 100;
+        unsigned x = (unsigned)x0 + 100;
         wr16(SPR0POS, (uint16_t)((0x60 << 8) | (x >> 1)));
         wr16(SPR0CTL, (uint16_t)((0x61 << 8) | (x & 1)));
         wr16(SPR0POS + 6, 0x0000);              /* DATB */
@@ -344,7 +364,7 @@ void t_sprite(void)
     clear_planes();
     for (int r = 0; r < ROWS; r++) px(0, r, 100);
     off(0);
-    sprite(1, 0x81 + 100, 0x60, 0x61, 0x8000, 0);
+    sprite(1, x0 + 100, 0x60, 0x61, 0x8000, 0);
     show(0x1200, 1, 0x0041);
     int s1_off = (frame_clx() & 0x0002) != 0;
     wr16(CLXCON, 0x1041);
@@ -360,9 +380,9 @@ void t_sprite(void)
     clear_planes();
     for (int r = 0; r < ROWS; r++) px(0, r, 100);
     show(0x1200, 1, 0x0040);
-    sprite(0, 0x81 + 100, 0x60, 0x61, 0x8000, 0);
+    sprite(0, x0 + 100, 0x60, 0x61, 0x8000, 0);
     int on_px = (frame_clx() & 0x0002) != 0;
-    sprite(0, 0x81 + 104, 0x60, 0x61, 0x8000, 0);
+    sprite(0, x0 + 104, 0x60, 0x61, 0x8000, 0);
     int beside = (frame_clx() & 0x0002) != 0;
     check(!on_px && beside, "display.match0",
           "matching plane 1 on 0: on the set pixel %s, beside it %s; only beside expected",
@@ -390,7 +410,7 @@ void t_sprite(void)
     for (int k = 0; k < 2; k++) {
         wr16(BPLCON1, k ? 0x0030 : 0x0000);
         for (int d = -2; d <= 6 && at[k] < 0; d++) {
-            sprite(0, (unsigned)(0x81 + 100 + d), 0x60, 0x61, 0x8000, 0);
+            sprite(0, (unsigned)(x0 + 100 + d), 0x60, 0x61, 0x8000, 0);
             if (frame_clx() & 0x0020) at[k] = d;
         }
     }
@@ -413,9 +433,9 @@ void t_sprite(void)
         for (int r = 0; r < ROWS; r++) px(6, r, 100);
         show(0x0210, 8, 0x0040);             /* 8 planes; ENBP1, MVBP1 = 0 */
         wr16(CLXCON2, 0x0041);
-        sprite(0, 0x81 + 100, 0x60, 0x61, 0x8000, 0);
+        sprite(0, x0 + 100, 0x60, 0x61, 0x8000, 0);
         int on7 = (frame_clx() & 0x0002) != 0;
-        sprite(0, 0x81 + 104, 0x60, 0x61, 0x8000, 0);
+        sprite(0, x0 + 104, 0x60, 0x61, 0x8000, 0);
         int beside7 = (frame_clx() & 0x0002) != 0;
         wr16(CLXCON, 0x0040);                /* clears CLXCON2 */
         int beside_off = (frame_clx() & 0x0002) != 0;
@@ -447,7 +467,7 @@ void t_sprite(void)
             wr16(FMODE, w[k].fmode);
             int n = 0;
             for (int d = 0; d < 80; d += 1) {
-                sprite(0, (unsigned)(0x81 + 150 - d), 0x60, 0x61, 0xFFFF, 0xFFFF);
+                sprite(0, (unsigned)(x0 + 150 - d), 0x60, 0x61, 0xFFFF, 0xFFFF);
                 if (frame_clx() & 0x0002) n++;
                 else if (n) break;
             }
@@ -475,7 +495,7 @@ void t_sprite(void)
             wr16(BPLCON3, (uint16_t)(0x0C00 | r[k].spres));
             int n = 0;
             for (int d = 0; d < 24; d++) {
-                sprite(0, (unsigned)(0x81 + 150 - d), 0x60, 0x61, 0xFFFF, 0);
+                sprite(0, (unsigned)(x0 + 150 - d), 0x60, 0x61, 0xFFFF, 0);
                 if (frame_clx() & 0x0002) n++;
                 else if (n) break;
             }
@@ -499,9 +519,9 @@ void t_sprite(void)
         show(0x0210, 8, 0x0000);            /* eight planes */
         wr16(CLXCON, 0x0000);
         wr16(CLXCON2, 0x0041);              /* ENBP7, MVBP7 */
-        sprite(0, 0x81 + 100, 0x60, 0x61, 0x8000, 0);
+        sprite(0, x0 + 100, 0x60, 0x61, 0x8000, 0);
         int on = (frame_clx() & 0x0002) != 0;
-        sprite(0, 0x81 + 104, 0x60, 0x61, 0x8000, 0);
+        sprite(0, x0 + 104, 0x60, 0x61, 0x8000, 0);
         int beside = (frame_clx() & 0x0002) != 0;
         check(on && !beside, "display.clxcon2",
               "plane 7 matched through CLXCON2: on its pixel %s, beside it %s",

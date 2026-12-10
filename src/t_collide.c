@@ -60,6 +60,7 @@ struct pf {
     const char *name;
     uint16_t bplcon0, fmode, ddfstrt, ddfstop, bplcon1;
     unsigned shift;                  /* playfield pixels a lores pixel: 0, 1, 2 */
+    unsigned dx, w;                  /* the set pixels: from dx on, w of them (0: 1) */
 };
 
 /* The playfield's offset: the sprite x the pixel collides at, less where
@@ -89,8 +90,9 @@ static int locate(const struct pf *c)
     /* the pixel: column COLUMN of the plane's first row, in this
      * resolution's pixels */
     memset(plane, 0, PLANE_BYTES);
-    unsigned col = COLUMN << c->shift;
-    plane[col / 8] = (uint8_t)(0x80 >> (col % 8));
+    unsigned col = (COLUMN << c->shift) + c->dx;
+    for (unsigned k = 0; k < (c->w ? c->w : 1); k++, col++)
+        plane[col / 8] |= (uint8_t)(0x80 >> (col % 8));
 
     wr16(DMACON, DMAF_COPPER | DMAF_RASTER | DMAF_SPRITE);
     if (mach.aga)
@@ -155,10 +157,10 @@ void t_collide(void)
         return;
     }
 
-    static const struct pf lores = { "lores", 0x1200, 0, 0x38, 0xD0, 0x0000, 0 };
-    static const struct pf lores_s5 = { "lores.scroll5", 0x1200, 0, 0x38, 0xD0, 0x0005, 0 };
-    static const struct pf lores_30 = { "lores.ddf30", 0x1200, 0, 0x30, 0xD0, 0x0000, 0 };
-    static const struct pf hires = { "hires", 0x9200, 0, 0x3C, 0xD4, 0x0000, 1 };
+    static const struct pf lores = { "lores", 0x1200, 0, 0x38, 0xD0, 0x0000, 0, 0, 0 };
+    static const struct pf lores_s5 = { "lores.scroll5", 0x1200, 0, 0x38, 0xD0, 0x0005, 0, 0, 0 };
+    static const struct pf lores_30 = { "lores.ddf30", 0x1200, 0, 0x30, 0xD0, 0x0000, 0, 0, 0 };
+    static const struct pf hires = { "hires", 0x9200, 0, 0x3C, 0xD4, 0x0000, 1, 0, 0 };
 
     int o_lo = locate(&lores);
     int o_s5 = locate(&lores_s5);
@@ -179,15 +181,20 @@ void t_collide(void)
     /* AGA's fetch modes: how far each puts the playfield is what the
      * reference machine says. */
     static const struct pf aga[] = {
-        { "lores.fm1",        0x1200, 1, 0x38, 0xD0, 0x0000, 0 },
-        { "lores.fm3",        0x1200, 3, 0x38, 0xD0, 0x0000, 0 },
-        { "hires.fm3",        0x9200, 3, 0x38, 0xD0, 0x0000, 1 },
-        { "lores.fm1.ddf28",  0x1200, 1, 0x28, 0xC0, 0x0000, 0 },
-        { "lores.fm3.scroll16", 0x1200, 3, 0x38, 0xD0, 0x0400, 0 },
-        { "shres.fm3",        0x1240, 3, 0x38, 0xD0, 0x0000, 2 },
+        { "lores.fm1",        0x1200, 1, 0x38, 0xD0, 0x0000, 0, 0, 0 },
+        { "lores.fm3",        0x1200, 3, 0x38, 0xD0, 0x0000, 0, 0, 0 },
+        { "hires.fm3",        0x9200, 3, 0x38, 0xD0, 0x0000, 1, 0, 0 },
+        { "lores.fm1.ddf28",  0x1200, 1, 0x28, 0xC0, 0x0000, 0, 0, 0 },
+        { "lores.fm3.scroll16", 0x1200, 3, 0x38, 0xD0, 0x0400, 0, 0, 0 },
+        { "shres.fm3",        0x1240, 3, 0x38, 0xD0, 0x0000, 2, 0, 0 },
+        /* a real A4000 found no position for the one above: the next
+         * super-hires pixel, and a lores pixel's worth of them, say
+         * whether that is which pixel or how wide */
+        { "shres.fm3.odd",    0x1240, 3, 0x38, 0xD0, 0x0000, 2, 1, 0 },
+        { "shres.fm3.wide",   0x1240, 3, 0x38, 0xD0, 0x0000, 2, 0, 4 },
     };
-    int o[6];
-    for (int i = 0; i < 6; i++)
+    int o[8];
+    for (int i = 0; i < 8; i++)
         o[i] = locate(&aga[i]);
     if (o[1] != 1000 && o[4] != 1000)
         check(o[4] - o[1] == 16, "collide.fm3.scroll",

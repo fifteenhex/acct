@@ -69,8 +69,14 @@ void t_beam(void)
         if (h > maxh) maxh = h;
     }
     mach.frame = maxv + 1;      /* what every later interval sum uses */
-    meas("beam.lines", "a frame without LACE is %u lines, LOF %u", maxv + 1,
-         !!(rd16(VPOSR) & 0x8000));
+    /* LOF stays set without LACE, so every frame is a long one: 313
+     * lines on PAL (the 49.92 Hz), 263 on NTSC (a real A4000 says so) */
+    {
+        unsigned lof = !!(rd16(VPOSR) & 0x8000);
+        unsigned want = lof ? mach.lines : mach.lines - 1;
+        check(maxv + 1 == want, "beam.lines", "a frame without LACE is %u lines, LOF %u; %u expected",
+              maxv + 1, lof, want);
+    }
     /* the last colour clock lasts one colour clock: read VHPOSR alone, as
      * fast as the bus allows, for a frame's worth of lines */
     maxh = 0;
@@ -161,7 +167,9 @@ void t_beam(void)
         /* VARBEAMEN (BEAMCON0 bit 7): the beam counts to HTOTAL and
          * VTOTAL instead of the standard's totals -- each names the last
          * count, so a line is HTOTAL + 1 colour clocks and a frame VTOTAL
-         * + 1 lines (ECS hardware notes). LOLDIS keeps every line the
+         * + 1 lines (ECS hardware notes) -- and a long frame one more, as
+         * at the standard totals: 201 on a real A4000 with LOF set, which
+         * is also WinUAE's maxvpos + lof_store. LOLDIS keeps every line the
          * same length. 200 lines of 179 colour clocks, then back. HTOTAL
          * is even: the CPU's chip bus cycles fall on even colour clocks,
          * so an odd last count is never seen in VHPOSR (the A4000 build
@@ -175,6 +183,7 @@ void t_beam(void)
                 ;
         }
         unsigned mv3 = 0, mh3 = 0, w3 = 0, lv3 = beam_v(beam());
+        unsigned lof3 = rd16(VPOSR) >> 15;      /* without LACE it stays put */
         while (w3 < 6) {
             uint32_t bb = beam();
             unsigned v = beam_v(bb), h = beam_h(bb);
@@ -190,8 +199,8 @@ void t_beam(void)
         wr16(BEAMCON0, mach.pal ? 0x0020 : 0x0000);
         wait_frame();
         wait_frame();
-        check(mv3 + 1 == 200 && mh3 == 0xB2, "beam.varbeam",
-              "VARBEAMEN with VTOTAL 199 and HTOTAL $B2: frames of %u lines, last colour clock $%02x "
-              "(200 and $B2 expected)", mv3 + 1, mh3);
+        check(mv3 + 1 == 200 + lof3 && mh3 == 0xB2, "beam.varbeam",
+              "VARBEAMEN with VTOTAL 199 and HTOTAL $B2, LOF %u: frames of %u lines, last colour clock "
+              "$%02x (%u and $B2 expected)", lof3, mv3 + 1, mh3, 200 + lof3);
     }
 }

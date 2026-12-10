@@ -154,7 +154,9 @@ void t_cia2(void)
         long dh = (long)(held - ref), dn = (long)(now - held);
         check(dh >= 0 && dh <= 1 && dn >= 9 && dn <= 12, "cia.b.todlatch",
               "TODHI read, ten lines, then TODMID/TODLO: %ld counts on from before (0 or 1 expected), "
-              "the next read %ld on (10 expected)", dh, dn);
+              "the next read %ld on (10 expected); ref $%06lx held $%06lx now $%06lx, CRB $%02x",
+              dh, dn, (unsigned long)ref, (unsigned long)held, (unsigned long)now,
+              cia_rd(CIAB_BASE, CIA_CRB));
     }
 
     /* TOD write halt: writing TODHI stops the count until TODLO is

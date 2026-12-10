@@ -6,8 +6,12 @@
  * well beyond the window and a one-pixel sprite moved across an edge
  * finds the edge, in the sprite's own coordinates -- which the HRM gives
  * as the window's: DIWSTRT and DIWSTOP's horizontal fields are lores
- * pixels, "the same as sprite positions". The first pixel of the window
- * is at HSTART = DIWSTRT's, the last at DIWSTOP's less one; the window's
+ * pixels, "the same as sprite positions" -- but a real A4000 (Alice $33,
+ * Lisa, 10 Dec 2026) has the first pixel of the window met by a sprite
+ * at DIWSTRT's HSTART LESS ONE, and the last at DIWSTOP's less two, on
+ * both parities: a sprite is shown one lores pixel right of the window
+ * position with the same number. That is what is expected here; the
+ * window's
  * first line is DIWSTRT's and its last DIWSTOP's less one, where
  * DIWSTOP's line has a ninth bit that is the complement of its eighth.
  *
@@ -127,17 +131,17 @@ void t_diw(void)
         int first = edge(h[i].start - 8, 1, 16, 0x58, 0x5C);
         int last = edge(0x100 + h[i].stop + 8, -1, 16, 0x58, 0x5C);
         screen_off();
-        check(first == h[i].start, i ? "diw.hstart.even" : "diw.hstart.odd",
+        check(first == h[i].start - 1, i ? "diw.hstart.even" : "diw.hstart.odd",
               "DIWSTRT H $%02x: the first sprite position that collides is $%03x, $%03x expected",
-              h[i].start, (unsigned)first, h[i].start);
-        check(last == 0x100 + h[i].stop - 1, i ? "diw.hstop.even" : "diw.hstop.odd",
+              h[i].start, (unsigned)first, h[i].start - 1);
+        check(last == 0x100 + h[i].stop - 2, i ? "diw.hstop.even" : "diw.hstop.odd",
               "DIWSTOP H $%02x: the last sprite position that collides is $%03x, $%03x expected",
-              h[i].stop, (unsigned)last, 0x100 + h[i].stop - 1);
+              h[i].stop, (unsigned)last, 0x100 + h[i].stop - 2);
     }
 
     /* ---- the vertical edges. DIWSTOP's line has a ninth bit, the
-     * complement of its eighth (HRM), so $A0 is line $A0 and $20 is
-     * line $120 ---- */
+     * complement of its eighth (HRM), so $A0 is line $A0 and $00 is
+     * line $100 (and not $120 or later: NTSC has 263 lines) ---- */
     screen(0x5081, 0xA0C1);
     int v4f = hit_line(0xA0, 0x4F), v50 = hit_line(0xA0, 0x50);
     int v9f = hit_line(0xA0, 0x9F), va0 = hit_line(0xA0, 0xA0);
@@ -146,11 +150,11 @@ void t_diw(void)
           v4f ? "collides" : "does not", v50 ? "does" : "does not");
     check(v9f && !va0, "diw.vstop", "DIWSTOP V $A0: line $9F %s, line $A0 %s; only $9F expected",
           v9f ? "collides" : "does not", va0 ? "does" : "does not");
-    screen(0x5081, 0x20C1);
-    int v11f = hit_line(0xA0, 0x11F), v120 = hit_line(0xA0, 0x120);
+    screen(0x5081, 0x00C1);
+    int vff = hit_line(0xA0, 0xFF), v100 = hit_line(0xA0, 0x100);
     screen_off();
-    check(v11f && !v120, "diw.vstop.v8", "DIWSTOP V $20 is line $120: line $11F %s, line $120 %s; "
-          "only $11F expected", v11f ? "collides" : "does not", v120 ? "does" : "does not");
+    check(vff && !v100, "diw.vstop.v8", "DIWSTOP V $00 is line $100: line $FF %s, line $100 %s; "
+          "only $FF expected", vff ? "collides" : "does not", v100 ? "does" : "does not");
 
     if (!mach.ecs_agnus || mach.denise_id == 0xFF)
         return;
@@ -158,17 +162,17 @@ void t_diw(void)
     /* ---- DIWHIGH: a window from $181 to $1B0 ---- */
     screen(0x5081, 0x70B1);
     wr16(DIWHIGH, (uint16_t)((1 << 13) | (1 << 5)));    /* both H8 set, V8..V10 clear */
-    int first = edge(0x181 - 8, 1, 16, 0x58, 0x5C);
-    int last = edge(0x1B1 + 8, -1, 16, 0x58, 0x5C);
+    int first = edge(0x180 - 8, 1, 16, 0x58, 0x5C);
+    int last = edge(0x1B0 + 8, -1, 16, 0x58, 0x5C);
     /* and writing DIWSTRT turns it off again: back to $81 */
     wr16(DIWSTRT, 0x5081);
-    int back = edge(0x81 - 8, 1, 16, 0x58, 0x5C);
+    int back = edge(0x80 - 8, 1, 16, 0x58, 0x5C);
     screen_off();
-    check(first == 0x181 && last == 0x1B0, "diw.diwhigh",
-          "DIWHIGH H8 set on both edges: the window is $%03x..$%03x, $181..$1B0 expected",
+    check(first == 0x180 && last == 0x1AF, "diw.diwhigh",
+          "DIWHIGH H8 set on both edges: the window is $%03x..$%03x, $180..$1AF expected",
           (unsigned)first, (unsigned)last);
-    check(back == 0x81, "diw.diwhigh.off",
-          "after a DIWSTRT write the window starts at $%03x again, $081 expected", (unsigned)back);
+    check(back == 0x80, "diw.diwhigh.off",
+          "after a DIWSTRT write the window starts at $%03x again, $080 expected", (unsigned)back);
 
     /* ---- sprites in the border: sprite 0 and sprite 2 on the same pixel,
      * left of the window ---- */
