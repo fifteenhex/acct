@@ -1,0 +1,8 @@
+# Readings from real machines
+
+One file per run, the serial output as captured (9600 8N1). Compare a
+run on an emulator or an FPGA with `diff` against these.
+
+| file | machine | acct |
+| --- | --- | --- |
+| `a4000-ntsc-lisa-tf4060-20261210.log` | A4000, Alice $33 (NTSC), Lisa, TF4060 68060, Kickstart 3.1, floppy boot without SetPatch | cd21b720 (before 58ee7e7) |
