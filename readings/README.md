@@ -6,3 +6,4 @@ run on an emulator or an FPGA with `diff` against these.
 | file | machine | acct |
 | --- | --- | --- |
 | `a4000-ntsc-lisa-tf4060-20261210.log` | A4000, Alice $33 (NTSC), Lisa, TF4060 68060, Kickstart 3.1, floppy boot without SetPatch | cd21b720 (before 58ee7e7) |
+| `a4000-ntsc-lisa-tf4060-20261210b.log` | the same | 20f5963a (9bc6896): 116 PASS, 4 FAIL |

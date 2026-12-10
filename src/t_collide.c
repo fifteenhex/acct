@@ -23,6 +23,7 @@
 #define COLUMN      100          /* the set pixel, in lores pixels */
 #define SPR_LINES   4
 #define VSTART      0x40             /* inside the window, off its first line */
+#define SOLID       0xFFFF           /* struct pf's w: every pixel set */
 
 static uint8_t  *plane;
 static uint16_t *spr, *nullspr, *list;
@@ -60,7 +61,8 @@ struct pf {
     const char *name;
     uint16_t bplcon0, fmode, ddfstrt, ddfstop, bplcon1;
     unsigned shift;                  /* playfield pixels a lores pixel: 0, 1, 2 */
-    unsigned dx, w;                  /* the set pixels: from dx on, w of them (0: 1) */
+    unsigned dx, w;                  /* the set pixels: from dx on, w of them (0: 1;
+                                        SOLID: the whole plane) */
 };
 
 /* The playfield's offset: the sprite x the pixel collides at, less where
@@ -91,8 +93,11 @@ static int locate(const struct pf *c)
      * resolution's pixels */
     memset(plane, 0, PLANE_BYTES);
     unsigned col = (COLUMN << c->shift) + c->dx;
-    for (unsigned k = 0; k < (c->w ? c->w : 1); k++, col++)
-        plane[col / 8] |= (uint8_t)(0x80 >> (col % 8));
+    if (c->w == SOLID)
+        memset(plane, 0xFF, PLANE_BYTES);
+    else
+        for (unsigned k = 0; k < (c->w ? c->w : 1); k++, col++)
+            plane[col / 8] |= (uint8_t)(0x80 >> (col % 8));
 
     wr16(DMACON, DMAF_COPPER | DMAF_RASTER | DMAF_SPRITE);
     if (mach.aga)
@@ -192,9 +197,14 @@ void t_collide(void)
          * whether that is which pixel or how wide */
         { "shres.fm3.odd",    0x1240, 3, 0x38, 0xD0, 0x0000, 2, 1, 0 },
         { "shres.fm3.wide",   0x1240, 3, 0x38, 0xD0, 0x0000, 2, 0, 4 },
+        /* and the real A4000 found none for either of those: a solid
+         * plane says whether a super-hires playfield collides at all,
+         * and FMODE 0 whether it is the fetch mode */
+        { "shres.fm3.solid",  0x1240, 3, 0x38, 0xD0, 0x0000, 2, 0, SOLID },
+        { "shres.fm0",        0x1240, 0, 0x38, 0xD0, 0x0000, 2, 0, 0 },
     };
-    int o[8];
-    for (int i = 0; i < 8; i++)
+    int o[10];
+    for (int i = 0; i < 10; i++)
         o[i] = locate(&aga[i]);
     if (o[1] != 1000 && o[4] != 1000)
         check(o[4] - o[1] == 16, "collide.fm3.scroll",

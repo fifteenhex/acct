@@ -159,6 +159,38 @@ void t_cia2(void)
               cia_rd(CIAB_BASE, CIA_CRB));
     }
 
+    /* Which reads release it. The datasheet (and WinUAE) say TODLO's;
+     * minimig releases on any other CIA read, from the read after it. A
+     * real A4000 gave TODLO's live count after TODHI then TODMID, which
+     * either fits. So: TODHI, ten lines, TODLO alone; TODHI, ten lines,
+     * TODMID, ten lines, TODLO; TODHI, ten lines, CRA, TODLO. The counts
+     * TODLO is on from what TODHI's read saw, 0 if it was held. */
+    {
+        static const char *const nm[3] = { "cia.b.todlatch.lo", "cia.b.todlatch.mid",
+                                           "cia.b.todlatch.other" };
+        static const char *const how[3] = { "TODHI, ten lines, TODLO",
+                                            "TODHI, ten lines, TODMID, ten lines, TODLO",
+                                            "TODHI, ten lines, CRA, TODLO" };
+        for (int k = 0; k < 3; k++) {
+            uint32_t ref = tod(CIAB_BASE);
+            (void)cia_rd(CIAB_BASE, CIA_TODHI);
+            uint32_t w0 = beam();
+            while (cck_between(w0, beam()) < LINES_CCK(10))
+                ;
+            if (k == 1) {
+                (void)cia_rd(CIAB_BASE, CIA_TODMID);
+                w0 = beam();
+                while (cck_between(w0, beam()) < LINES_CCK(10))
+                    ;
+            } else if (k == 2) {
+                (void)cia_rd(CIAB_BASE, CIA_CRA);
+            }
+            uint8_t lo = cia_rd(CIAB_BASE, CIA_TODLO);
+            meas(nm[k], "%s: TODLO %u on from before the TODHI read (0 if held)", how[k],
+                 (unsigned)((uint8_t)(lo - (uint8_t)ref)));
+        }
+    }
+
     /* TOD write halt: writing TODHI stops the count until TODLO is
      * written (8520 datasheet), so setting a time takes effect whole.
      * The counter is written with what it held, then left halted for ten
