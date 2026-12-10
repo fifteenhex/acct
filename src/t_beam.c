@@ -199,8 +199,10 @@ void t_beam(void)
         wr16(BEAMCON0, mach.pal ? 0x0020 : 0x0000);
         wait_frame();
         wait_frame();
-        check(mv3 + 1 == 200 + lof3 && mh3 == 0xB2, "beam.varbeam",
+        /* $B1 or $B2: the CPU's reads land on even colour clocks on the
+         * FPGA, but a real A4000's 68060 has read both */
+        check(mv3 + 1 == 200 + lof3 && (mh3 == 0xB2 || mh3 == 0xB1), "beam.varbeam",
               "VARBEAMEN with VTOTAL 199 and HTOTAL $B2, LOF %u: frames of %u lines, last colour clock "
-              "$%02x (%u and $B2 expected)", lof3, mv3 + 1, mh3, 200 + lof3);
+              "$%02x (%u and $B1 or $B2 expected)", lof3, mv3 + 1, mh3, 200 + lof3);
     }
 }

@@ -24,6 +24,8 @@
 #define SPR_LINES   4
 #define VSTART      0x40             /* inside the window, off its first line */
 #define SOLID       0xFFFF           /* struct pf's w: every pixel set */
+#define PREFIX(n)   (0x8000u | (n))  /* struct pf's w: the first n bytes set */
+#define IS_SPAN(w)  ((w) & 0x8000u)  /* SOLID or PREFIX: report where it starts and ends */
 
 static uint8_t  *plane;
 static uint16_t *spr, *nullspr, *list;
@@ -95,6 +97,8 @@ static int locate(const struct pf *c)
     unsigned col = (COLUMN << c->shift) + c->dx;
     if (c->w == SOLID)
         memset(plane, 0xFF, PLANE_BYTES);
+    else if (IS_SPAN(c->w))
+        memset(plane, 0xFF, c->w & 0x7FFF);
     else
         for (unsigned k = 0; k < (c->w ? c->w : 1); k++, col++)
             plane[col / 8] |= (uint8_t)(0x80 >> (col % 8));
@@ -138,7 +142,7 @@ static int locate(const struct pf *c)
     }
     /* a solid plane: where it ENDS as well, the same way from the right */
     int last = 1000;
-    if (c->w == SOLID && found != 1000)
+    if (IS_SPAN(c->w) && found != 1000)
         for (int x = base + 224; x >= base - 224 && last == 1000; x -= 16) {
             if (!hit((unsigned)x, 0xFFFF))
                 continue;
@@ -157,8 +161,8 @@ static int locate(const struct pf *c)
     if (found == 1000)
         fail(name, "no sprite position collides with the playfield pixel (CLXDAT bits seen $%04x)",
              seen);
-    else if (c->w == SOLID)
-        meas(name, "the solid playfield collides from sprite x $%03x to $%03x (%d lores pixels)",
+    else if (IS_SPAN(c->w))
+        meas(name, "the set pixels collide from sprite x $%03x to $%03x (%d lores pixels)",
              (unsigned)(base + found), (unsigned)(base + last), last - found + 1);
     else
         meas(name, "playfield pixel %u is at sprite x $%03x: offset %+d", COLUMN,
@@ -220,9 +224,13 @@ void t_collide(void)
         { "shres.fm0",        0x1240, 0, 0x38, 0xD0, 0x0000, 2, 0, 0 },
         { "shres.fm0.solid",  0x1240, 0, 0x38, 0xD0, 0x0000, 2, 0, SOLID },
         { "lores.fm3.solid",  0x1200, 3, 0x38, 0xD0, 0x0000, 0, 0, SOLID },
+        /* the first 400 super-hires pixels set: where that ends is where
+         * pixel 399 is shown, which the one-pixel search could not find */
+        { "shres.fm3.first400", 0x1240, 3, 0x38, 0xD0, 0x0000, 2, 0, PREFIX(50) },
+        { "shres.fm0.first400", 0x1240, 0, 0x38, 0xD0, 0x0000, 2, 0, PREFIX(50) },
     };
-    int o[12];
-    for (int i = 0; i < 12; i++)
+    int o[14];
+    for (int i = 0; i < 14; i++)
         o[i] = locate(&aga[i]);
     if (o[1] != 1000 && o[4] != 1000)
         check(o[4] - o[1] == 16, "collide.fm3.scroll",

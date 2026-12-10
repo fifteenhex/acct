@@ -9,3 +9,4 @@ run on an emulator or an FPGA with `diff` against these.
 | `a4000-ntsc-lisa-tf4060-20261210b.log` | the same | 20f5963a (9bc6896): 116 PASS, 4 FAIL |
 | `a4000-ntsc-lisa-tf4060-20261210c.log` | the same | fc14c00e (66df7fa): 116 PASS, 4 FAIL; TOD latch and shres probes |
 | `a4000-ntsc-lisa-tf4060-20261210d.log` | the same | 5f0a144a (b94e455): shres FMODE 3 pixel not within +-224 |
+| `a4000-ntsc-lisa-tf4060-20261210e.log` | the same | 52e28322 (50111fb): solid-plane extents |
