@@ -79,7 +79,7 @@ static uint32_t mfm_long(const uint16_t *odd, const uint16_t *even)
 }
 
 struct trk {
-    int synced, done, found, hdr_ok, dat_ok, trk_ok, dos, track;
+    int synced, done, found, hdr_ok, dat_ok, trk_ok, dos, track, dmaon, dmaoff;
     long lines;
 };
 
@@ -101,6 +101,7 @@ static struct trk read_track(uint16_t *buf, int side)
     wr16(DSKLEN, 0x8000 | TRACK_WORDS);
     uint32_t r0 = beam();
     unsigned f = 0, lastv = beam_v(r0);
+    r.dmaon = (rd16(DSKBYTR) & 0x4000) != 0;
     while (f < 50) {
         uint16_t rq = rd16(INTREQR);
         r.synced |= (rq & 0x1000) != 0;
@@ -112,6 +113,7 @@ static struct trk read_track(uint16_t *buf, int side)
     uint32_t r1 = beam();
     wr16(DSKLEN, 0x4000);
     wr16(DMACON, DMAF_DISK);
+    r.dmaoff = !(rd16(DSKBYTR) & 0x4000);
     r.lines = (long)f * mach.frame + (long)beam_v(r1) - (long)beam_v(r0);
     r.track = -1;
     if (!r.done)
@@ -269,6 +271,9 @@ void t_disk(void)
               "header checksums %d, data checksums %d right of %d", r.hdr_ok, r.dat_ok, r.found);
         check(r.found && r.trk_ok == r.found && r.track == 0, "disk.trackno", "%d of %d sectors say track %d, 0 expected", r.trk_ok, r.found, r.track);
         check(r.dos, "disk.bootblock", "sector 0 begins with \"DOS\"");
+        check(r.dmaon && r.dmaoff, "disk.dskbytr.dmaon",
+              "DSKBYTR's DMAON during the read %s, after it %s (set, then clear expected)",
+              r.dmaon ? "set" : "clear", r.dmaoff ? "clear" : "set");
     }
 
     /* ---- every track: all 80 cylinders, both heads ---- */

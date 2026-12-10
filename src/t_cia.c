@@ -457,6 +457,22 @@ void t_input(void)
           j0 & 0x0303, j1 & 0x0303, k0 & 0x0303, k1 & 0x0303);
     wr16(JOYTEST, j0 & 0xFCFC);         /* put port 0's counters back for the mouse */
 
+    /* ADKCON reads back through ADKCONR: bit 15 of a write says set or
+     * clear, the rest which bits (HRM). Set $0F00, clear $0500. */
+    {
+        uint16_t was = rd16(ADKCONR);
+        wr16(ADKCON, 0x7FFF);
+        wr16(ADKCON, 0x8F00);
+        uint16_t a1 = rd16(ADKCONR);
+        wr16(ADKCON, 0x0500);
+        uint16_t a2 = rd16(ADKCONR);
+        wr16(ADKCON, 0x7FFF);
+        wr16(ADKCON, (uint16_t)(0x8000 | (was & 0x7FFF)));
+        check((a1 & 0x7FFF) == 0x0F00 && (a2 & 0x7FFF) == 0x0A00, "paula.adkcon",
+              "ADKCONR after setting $0F00: $%04x, after clearing $0500: $%04x ($0F00, $0A00 expected)",
+              a1 & 0x7FFF, a2 & 0x7FFF);
+    }
+
     wr16(POTGO, 0x0001);                /* START: discharge, then count */
     wait_frame();
     wait_frame();

@@ -402,6 +402,35 @@ void t_sprite(void)
     if (!mach.aga)
         return;
 
+    /* ---- AGA: CLXCON2 brings planes 7 and 8 into the comparison ----
+     * Eight planes, a pixel in plane 7 only (index 64) at column 100.
+     * CLXCON matches plane 1 on 0; CLXCON2 adds plane 7 matching on 1
+     * (ENBP7 bit 6, MVBP7 bit 0), so only the pixel itself is a match.
+     * Without CLXCON2 plane 7 is ignored and the column beside matches
+     * too. */
+    {
+        clear_planes();
+        for (int r = 0; r < ROWS; r++) px(6, r, 100);
+        show(0x0210, 8, 0x0040);             /* 8 planes; ENBP1, MVBP1 = 0 */
+        wr16(CLXCON2, 0x0041);
+        sprite(0, 0x81 + 100, 0x60, 0x61, 0x8000, 0);
+        int on7 = (frame_clx() & 0x0002) != 0;
+        sprite(0, 0x81 + 104, 0x60, 0x61, 0x8000, 0);
+        int beside7 = (frame_clx() & 0x0002) != 0;
+        wr16(CLXCON, 0x0040);                /* clears CLXCON2 */
+        int beside_off = (frame_clx() & 0x0002) != 0;
+        off(0);
+        hide();
+        check(on7 && !beside7, "aga.clxcon2",
+              "plane 7 matched through CLXCON2: on the pixel %s, beside it %s (only on the pixel expected)",
+              on7 ? "collides" : "does not", beside7 ? "collides" : "does not");
+        /* The AGA notes have a CLXCON write clear CLXCON2; WinUAE keeps
+         * it. Measured. */
+        meas("aga.clxcon2.cleared", "after a CLXCON write, beside the pixel %s (%s)",
+             beside_off ? "collides" : "does not",
+             beside_off ? "CLXCON2 was cleared" : "CLXCON2 was kept");
+    }
+
     /* ---- AGA: the sprite fetch width ----
      * FMODE bits 3..2 make a sprite 16, 32 or 64 pixels wide; all ones,
      * it covers that many positions of a one-pixel column. */
