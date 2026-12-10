@@ -1,0 +1,186 @@
+acct 0.1 -- Amiga chipset compliance test: started
+acct: identify
+acct: chip IDs read, asking graphics.library
+acct: identified
+acct: Agnus/Alice ID $33 (NTSC), DENISEID $f8, AGA
+acct: taking the machine; a line per test follows
+-- running ident
+INFO ident: Agnus/Alice ID $33 (NTSC), DENISEID $f8, AGA chipset
+PASS ident.agnus: VPOSR bits 14..8 = $33, one of the documented IDs
+PASS ident.lisa: DENISEID = $f8 on an AGA machine, $F8 expected, stable
+PASS ident.deniseid.word: Kickstart's DENISEID test (17 reads after INTENAR, the same word): passes, $fcf8 then $fcf8
+INFO ident.gfx: graphics.library's ChipRevBits0 = $13 (AA_ALICE and AA_LISA only after SetChipRev, which SetPatch calls)
+-- running beam
+PASS beam.lines: a frame without LACE is 263 lines, LOF 1; 263 expected
+PASS beam.hmax: last colour clock $e3, $e3 expected
+PASS beam.vertb: VERTB seen at line 0, colour clock $0c; line 0 expected
+PASS beam.lof: without LACE, LOF clear in 0 of 4 frames, 0 expected
+PASS beam.lace.lof: with LACE, LOF over 4 frames 1010, alternating expected
+PASS beam.lace.lines: with LACE, frames of 263 262 263 262 lines; 263 long, 262 short expected
+PASS beam.beamcon0.pal: BEAMCON0 PAL set: frames of 313 lines, 313 expected (263 now)
+PASS beam.beamcon0.hmax: and the last colour clock $e2, $e2 expected
+PASS beam.varbeam: VARBEAMEN with VTOTAL 199 and HTOTAL $B2, LOF 1: frames of 201 lines, last colour clock $b2 (201 and $B2 expected)
+-- running irq
+PASS irq.intreq: every INTREQ bit sets and clears (wrong: $0000)
+PASS irq.intena: every INTENA bit sets and clears (wrong: $0000)
+PASS irq.levels: each INTREQ bit interrupts at the HRM's level
+PASS irq.inten: with INTEN clear, 0 interrupts taken; none expected
+PASS irq.priority: three pending taken in the order 5 3 1; 5 3 1 expected
+MEAS irq.vertb.latency: the VERTB handler ran at line 0, colour clock $29
+PASS irq.ciab.level: 23 of the timer's interrupts, all at level 6: yes
+PASS irq.ciab.period: 22 intervals averaging 17739 colour clocks, 17740 expected
+MEAS irq.ciab.jitter: intervals 17512..17967 colour clocks: how late the 68k takes it varies by 455
+PASS irq.ciaa.level: 23 of the timer's interrupts, all at level 2: yes
+PASS irq.ciaa.period: 22 intervals averaging 17739 colour clocks, 17740 expected
+MEAS irq.ciaa.jitter: intervals 17511..17969 colour clocks: how late the 68k takes it varies by 458
+PASS irq.blit: the blit's interrupt came at level 3, -28 colour clocks after BBUSY was seen clear
+-- running copper
+PASS copper.wait.40.40: seen at line 40, colour clock $52
+PASS copper.wait.100.20: seen at line 100, colour clock $3a
+PASS copper.wait.200.80: seen at line 200, colour clock $97
+PASS copper.wait.255.60: seen at line 255, colour clock $7b
+PASS copper.wait.250.40: seen at line 250, colour clock $57
+PASS copper.skip: first COPER at line 70, 70 expected (the skipped MOVE is at 60)
+PASS copper.noskip: COPER at line 60, 60 expected
+PASS copper.jmp2: COPER at line 80, 80 expected (list 1's own is at 60)
+PASS copper.cdang.clear: without CDANG a blitter write stops the copper: it stopped
+PASS copper.cdang.set: with CDANG the MOVE after a blitter write ran at line 60, 60 expected
+PASS copper.speed: fifty MOVEs took 196 colour clocks; 200 expected (4 a MOVE)
+PASS copper.bfd.set: WAIT with BFD set: COPER at line 31 while the blit ran to line 48
+PASS copper.bfd.clear: WAIT with BFD clear: COPER at line 48, colour clock $7d; the blit ended at line 48, $6f
+PASS copper.mask: WAIT for line 3 comparing the low three bits, started at $48: COPER at line $4b, $4B expected
+-- running blitter
+PASS blit.copy: A to D, 4x3, no shift
+PASS blit.cookie: cookie-cut minterm $CA, both shifted by 5
+PASS blit.ecs.bigsize: BLTSIZV/BLTSIZH, 100 words x 2: agrees with the model
+PASS blit.ecs.bltcon0l: BLTCON0L $0F after BLTCON0 $49F0: NOT A, shifted by 4, as the model
+PASS blit.bbusy.first: DMACONR straight after BLTSIZE: BBUSY set, then set; set both times expected
+PASS blit.inplace: A to D one word ahead in the same buffer, 16x4, shift 0: agrees with the model
+PASS blit.inplace.shift: A to D one word ahead in the same buffer, 16x4, shift 4: agrees with the model
+PASS blit.asc: 96 blits agree with the model
+PASS blit.desc: 96 blits agree with the model
+PASS blit.adat: 32 blits agree with the model
+PASS blit.fill.incl: 48 blits agree with the model
+PASS blit.fill.excl: 48 blits agree with the model
+PASS blit.line: 64 lines, every octant, agree with the model
+PASS blit.line.sing: 64 lines, every octant, agree with the model
+PASS blit.line.xor: 64 lines, every octant, agree with the model
+PASS blit.line.xor.sing: 64 lines, every octant, agree with the model
+MEAS blit.time.d: BLTCON0 $01f0, 256 words: 543 colour clocks (2.12 a word)
+MEAS blit.time.ad: BLTCON0 $09f0, 256 words: 645 colour clocks (2.51 a word)
+MEAS blit.time.acd: BLTCON0 $0bca, 256 words: 962 colour clocks (3.75 a word)
+MEAS blit.time.abcd: BLTCON0 $0fca, 256 words: 1274 colour clocks (4.97 a word)
+MEAS blit.time.bcd: BLTCON0 $07ca, 256 words: 1070 colour clocks (4.17 a word)
+MEAS blit.time.fill: BLTCON0 $09f0 fill, 256 words: 803 colour clocks (3.13 a word)
+MEAS blit.time.ad.lores6: A to D, 256 words, with six lores planes fetching: 1621 colour clocks (6.33 a word)
+MEAS blit.time.ad.hires4: A to D, 256 words, with four hires planes fetching: 2287 colour clocks (8.93 a word)
+MEAS blit.nasty: CPU DMACONR polls a line during an ABCD blit: 34 without BLTPRI, 0 with
+-- running cia
+PASS cia.b.tod: CIA-B TOD counted 263 in a frame, 263 (one a line) expected
+MEAS cia.a.tod: CIA-A TOD counted 49 in 50 frames
+PASS cia.b.timerb: a one-shot loaded with 7000 took 35015 colour clocks, 35005 (N + 1 E clocks) expected
+-- running cia2
+PASS cia.b.cascade: timer B (20) counting underflows of timer A (100) took 10620 colour clocks, 10605 expected
+PASS cia.b.continuous: continuous timer A (1000): underflows 5005 colour clocks apart, 5005 expected
+PASS cia.icr.clear: reading the ICR clears it: TA clear on the read after
+PASS cia.b.forceload: LOAD half way through a count of 5000: the underflow came 25020 colour clocks later, 25005 expected
+FAIL cia.b.todlatch: TODHI read, ten lines, then TODMID/TODLO: 10 counts on from before (0 or 1 expected), the next read 0 on (10 expected); ref $034f74 held $034f7e now $034f7e, CRB $00
+MEAS cia.b.todlatch.lo: TODHI, ten lines, TODLO: TODLO 10 on from before the TODHI read (0 if held)
+MEAS cia.b.todlatch.mid: TODHI, ten lines, TODMID, ten lines, TODLO: TODLO 20 on from before the TODHI read (0 if held)
+MEAS cia.b.todlatch.other: TODHI, ten lines, CRA, TODLO: TODLO 10 on from before the TODHI read (0 if held)
+PASS cia.b.todhalt: TOD written back after ten lines halted by the TODHI write: 0 counts on, 0 or 1 expected
+PASS cia.a.pbon: PB6 under PBON toggle mode, timer A 1000: 4 flips, 4995 colour clocks apart; 5005 expected
+PASS cia.b.sdr.out: a byte out of SDR at timer A 20: SP after 1605 colour clocks, 1680 expected (8 bits of 210)
+PASS cia.b.alarm: a TOD alarm 50 counts ahead came after 49 lines�MEAS uart.frame: a character at SERPER 99 took 1017 colour clocks: 10.1 bit times of 100
+-- running audio
+PASS audio.period: buffers 12799 colour clocks apart, 12800 expected
+PASS audio.mod.period: channel 0 modulating channel 1's period with 200 (its own 400): buffers 6401 colour clocks apart, 6400 expected (12800 unmodulated)
+MEAS audio.dmaoff: DMA off and on 40 colour clocks apart, inside a sample period of 300: the next interrupt 598848 colour clocks later -- the channel carried on with its sample
+PASS audio.cpu: CPU-written words 1000 colour clocks apart, 1000 expected
+-- running collide
+MEAS collide.lores: playfield pixel 100 is at sprite x $0e4: offset -1
+MEAS collide.lores.scroll5: playfield pixel 100 is at sprite x $0e9: offset +4
+MEAS collide.lores.ddf30: playfield pixel 100 is at sprite x $0d4: offset -17
+MEAS collide.hires: playfield pixel 100 is at sprite x $0e4: offset -1
+PASS collide.scroll: BPLCON1 PF1 scroll 5 moved the playfield +5, +5 expected
+PASS collide.ddfstrt: DDFSTRT $30 against $38 moved the playfield -16, -16 expected
+PASS collide.hires: hires at DDFSTRT $3C is at -1, lores at $38 at -1: the same expected
+MEAS collide.lores.fm1: playfield pixel 100 is at sprite x $0e4: offset -1
+MEAS collide.lores.fm3: playfield pixel 100 is at sprite x $0e4: offset -1
+MEAS collide.hires.fm3: playfield pixel 100 is at sprite x $0e4: offset -1
+MEAS collide.lores.fm1.ddf28: playfield pixel 100 is at sprite x $0c4: offset -33
+MEAS collide.lores.fm3.scroll16: playfield pixel 100 is at sprite x $0f4: offset +15
+FAIL collide.shres.fm3: no sprite position collides with the playfield pixel (CLXDAT bits seen $0021)
+FAIL collide.shres.fm3.odd: no sprite position collides with the playfield pixel (CLXDAT bits seen $0021)
+FAIL collide.shres.fm3.wide: no sprite position collides with the playfield pixel (CLXDAT bits seen $0021)
+MEAS collide.shres.fm3.solid: playfield pixel 100 is at sprite x $085: offset -96
+MEAS collide.shres.fm0: playfield pixel 100 is at sprite x $0d8: offset -13
+PASS collide.fm3.scroll: AGA PF1H bit 6 (BPLCON1 $0400) moved an FMODE 3 playfield +16, +16 expected
+-- running sprite
+MEAS sprite.x0: a sprite at x $0e4 meets column 100 of a window from $81: column 0 is sprite x $080 (the HRM: $081)
+PASS sprite.vstart: a one-line sprite meets a pixel on line $50 at VSTART $50 (1 hit); $50 expected
+PASS sprite.vstop: VSTOP $50 stops before line $50 (yes), VSTOP $51 covers it (yes)
+PASS sprite.vstart.beam: a pixel fetched on line $50 (copper-placed) meets a one-line sprite at VSTART $50 (1 hit); $50 expected
+PASS display.diw.top: line $2B (above the window) does not, line $2C (its first) collides; only the second expected
+PASS display.diw.left: with the window from $b3, column 40 does not and column 60 collides; only 60 expected
+PASS display.modulo: with BPL1MOD 40 the second line shows row 2 (yes), not row 1 (no)
+PASS sprite.sprite: sprites 0 and 2 collide only on the same position
+PASS sprite.reuse: column 199 met by a sprite at column 61 not, and met once the copper moved it there mid-line
+PASS sprite.vreuse: a second sprite in the list at VSTART $63 after VSTOP $62: no word set nothing, each of its four words shown 1111 (1111 expected)
+MEAS sprite.vreuse.adjacent: the second sprite at VSTART $62, the first one's VSTOP: each of its four words shown 1110
+PASS sprite.cpu: sprite DMA off: after a DATA write the sprite shows, after a CTL write it is gone
+PASS sprite.ensp: sprite 1 over the playfield: in bit 1 without ENSP1 no, with yes; with only expected
+PASS display.match0: matching plane 1 on 0: on the set pixel does not, beside it collides; only beside expected
+PASS display.pf.pf: odd against even planes: on the same column collide, four apart do not
+PASS display.pf2.scroll: BPLCON1 PF2 scroll 3 moved plane 2 +3 (from +0 to +3), +3 expected
+PASS aga.clxcon2: plane 7 matched through CLXCON2: on the pixel collides, beside it does not (only on the pixel expected)
+MEAS aga.clxcon2.cleared: after a CLXCON write, beside the pixel collides (CLXCON2 was cleared)
+PASS sprite.aga.width: FMODE sprite widths cover 16 32 64 positions; 16 32 64 expected
+PASS sprite.aga.spres: SPRES lores/hires/super-hires sprites cover 16 8 4 positions; 16 8 4 expected (+-1)
+PASS display.clxcon2: plane 7 matched through CLXCON2: on its pixel collides, beside it does not
+-- running ddf
+PASS ddf.words.lores.38.d0: DDF $38..$d0 fetches 20 words a plane a line, 20 expected
+PASS ddf.words.hires.3c.d4: DDF $3c..$d4 fetches 40 words a plane a line, 40 expected
+MEAS ddf.words.hires.38.d8: DDF $38..$d8 fetches 42 words a plane a line (WinUAE: 42)
+MEAS ddf.words.lores.38.cc: DDF $38..$cc fetches 20 words a plane a line (WinUAE: 20)
+MEAS ddf.words.hires.38.cc: DDF $38..$cc fetches 40 words a plane a line (WinUAE: 40)
+MEAS ddf.words.hires.38.c4: DDF $38..$c4 fetches 38 words a plane a line (WinUAE: 38)
+PASS ddf.mod.plus: BPL1MOD +8: the second line starts 48 bytes on, so 20 words, 20 expected
+PASS ddf.mod.minus: BPL1MOD -8: the second line starts 32 bytes on, so 20 words, 20 expected
+PASS ddf.words.hires.fm3.38.d8: the AGA Workbench's 64-bit hires $38..$D8 fetches 44 words a plane, 44 expected
+-- running diw
+PASS diw.hstart.odd: DIWSTRT H $81: the first sprite position that collides is $080, $080 expected
+PASS diw.hstop.odd: DIWSTOP H $b1: the last sprite position that collides is $1af, $1af expected
+PASS diw.hstart.even: DIWSTRT H $82: the first sprite position that collides is $081, $081 expected
+PASS diw.hstop.even: DIWSTOP H $b2: the last sprite position that collides is $1b0, $1b0 expected
+PASS diw.vstart: DIWSTRT V $50: line $4F does not, line $50 does; only $50 expected
+PASS diw.vstop: DIWSTOP V $A0: line $9F collides, line $A0 does not; only $9F expected
+PASS diw.vstop.v8: DIWSTOP V $00 is line $100: line $FF collides, line $100 does not; only $FF expected
+PASS diw.diwhigh: DIWHIGH H8 set on both edges: the window is $180..$1af, $180..$1AF expected
+PASS diw.diwhigh.off: after a DIWSTRT write the window starts at $080 again, $080 expected
+MEAS diw.brdsprt.off: sprites 0 and 2 on one pixel left of the window, BRDSPRT clear: no collision (CLXDAT $8001)
+MEAS diw.brdsprt.on: sprites 0 and 2 on one pixel left of the window, BRDSPRT set: no collision (CLXDAT $8001)
+-- running aga
+PASS aga.colour.read: COLORxx read with RDRAM: high and low nibbles as written in banks 0, 3, 7 (bank 7 colour 31: $a5c/$3e1, $A5C/$3E1 expected)
+PASS aga.colour.loct: a write with LOCT clear sets the low nibbles too (bank 7: low $a5c, $A5C expected)
+PASS aga.colour.rdram.nowrite: a write with RDRAM set leaves the colour alone (bank 7: $a5c, $A5C expected)
+-- running disk
+MEAS disk.ready: /RDY 0 lines after the motor was switched on
+PASS disk.track0: /TK0 after 40 steps outward
+PASS disk.dsksyn: DSKSYN set when the sync word went by
+PASS disk.dskblk: DSKBLK at the end of a 6400-word read
+MEAS disk.read.time: a 6400-word read took 3400 lines (12.92 frames)
+PASS disk.sectors: 11 of the 11 sectors of track 0 found
+PASS disk.checksums: header checksums 11, data checksums 11 right of 11
+PASS disk.trackno: 11 of 11 sectors say track 0, 0 expected
+PASS disk.bootblock: sector 0 begins with "DOS"
+PASS disk.dskbytr.dmaon: DSKBYTR's DMAON during the read set, after it clear (set, then clear expected)
+PASS disk.alltracks: all 160 tracks read whole: 11 sectors, both checksums, the right track number
+INFO disk.df1: no /TK0 from DF1 in 90 steps: no second drive
+-- running input
+PASS input.joytest: JOYTEST $A8A8: JOY0DAT $abab, JOY1DAT $a8a8; $A8A8 in bits 15..10 and 7..2 expected
+PASS input.joytest.low: the low two bits of each byte kept the lines' state ($0303/$0000 before, $0303/$0000 after)
+PASS paula.adkcon: ADKCONR after setting $0F00: $0f00, after clearing $0500: $0a00 ($0F00, $0A00 expected)
+MEAS input.pots: after a frame POT0DAT $0f18, POT1DAT $1818, POTGOR $0400
+
+--- clank: nothing for 120s (still connected) ---

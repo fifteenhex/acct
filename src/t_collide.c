@@ -126,7 +126,8 @@ static int locate(const struct pf *c)
      * two of them: one covers only half a position, and a playfield
      * pixel in the other half collides at none. */
     const uint16_t fine = c->shift == 2 ? 0xC000 : 0x8000;
-    for (int x = base - 96; x <= base + 96 && found == 1000; x += 16) {
+    /* +-224: a real A4000 put a super-hires FMODE 3 pixel outside +-96 */
+    for (int x = base - 224; x <= base + 224 && found == 1000; x += 16) {
         if (!hit((unsigned)x, 0xFFFF))
             continue;
         for (int f = x; f <= x + 15; f++)
