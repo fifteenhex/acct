@@ -84,8 +84,7 @@ void t_beam(void)
     /* The vertical blank interrupt is requested at line 0. */
     wait_line(100);
     wr16(INTREQ, INTF_VERTB);
-    while (!(rd16(INTREQR) & INTF_VERTB))
-        ;
+    (void)POLL(!(!(rd16(INTREQR) & INTF_VERTB)), POLL_LIMIT);
     uint32_t b = beam();
     check(beam_v(b) == 0, "beam.vertb", "VERTB seen at line %u, colour clock $%02x; line 0 expected",
           beam_v(b), beam_h(b));

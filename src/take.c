@@ -177,8 +177,7 @@ void wait_frame(void)
 void wait_blit(void)
 {
     (void)rd16(DMACONR);        /* the A1000's first read is early */
-    while (rd16(DMACONR) & DMAF_BBUSY)
-        ;
+    (void)POLL(!(rd16(DMACONR) & DMAF_BBUSY), POLL_LIMIT);
 }
 
 int lmb(void)

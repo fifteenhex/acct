@@ -60,6 +60,16 @@ void info(const char *test, const char *fmt, ...)
 void check(int ok, const char *test, const char *fmt, ...)
     __attribute__((format(printf, 3, 4)));
 void report_print(void);
+void progress(const char *name, unsigned n);   /* serial + background colour */
+/* colour clocks in dv lines: 227 a line on PAL; NTSC lines alternate
+ * 227 and 228, so 227.5 on average, the odd half rounded away */
+#define LINES_CCK(dv) ((long)(dv) * (mach.pal ? 454 : 455) / 2)
+void serial_line(const char *s);
+void trap_install(void);                    /* processor exceptions to serial */
+void trap_remove(void);             /* one line out of the serial port */
+/* poll(): wait for a condition, at most `limit` tries; 0 if it never came */
+#define POLL(cond, limit) ({ long _n = 0; while (!(cond) && ++_n < (limit)) ; _n < (limit); })
+#define POLL_LIMIT 4000000L
 void report_counts(unsigned *npass, unsigned *nfail);
 
 /* The tests. Each runs with the machine taken. */

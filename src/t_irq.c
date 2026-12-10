@@ -71,7 +71,7 @@ static void cia_periodic(unsigned long cia, int level, uint16_t intbit, const ch
         if (nev) {
             long va = beam_v(prev), vb = beam_v(irq_ev[i].beam);
             if (vb < va) vb += mach.frame;
-            long p = (vb - va) * 227 + (long)beam_h(irq_ev[i].beam) - (long)beam_h(prev);
+            long p = LINES_CCK(vb - va) + (long)beam_h(irq_ev[i].beam) - (long)beam_h(prev);
             if (p < minp) minp = p;
             if (p > maxp) maxp = p;
             last += (uint32_t)p;
@@ -206,14 +206,13 @@ void t_irq(void)
         wait_line(40);
         wr16(BLTSIZE, (32 << 6) | 32);  /* 1024 words */
         (void)rd16(DMACONR);
-        while (rd16(DMACONR) & DMAF_BBUSY)
-            ;
+        (void)POLL(!(rd16(DMACONR) & DMAF_BBUSY), POLL_LIMIT);
         uint32_t done = beam();
         settle();
         wr16(INTENA, 0x7FFF);
         wr16(DMACON, DMAF_BLITTER);
         if (irq_n) {
-            long d = (long)(beam_v(irq_ev[0].beam) - beam_v(done)) * 227 +
+            long d = LINES_CCK(beam_v(irq_ev[0].beam) - beam_v(done)) +
                      (long)beam_h(irq_ev[0].beam) - (long)beam_h(done);
             check(irq_ev[0].level == 3, "irq.blit", "the blit's interrupt came at level %d, "
                   "%ld colour clocks after BBUSY was seen clear", irq_ev[0].level, d);

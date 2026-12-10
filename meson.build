@@ -23,7 +23,7 @@ libgcc = run_command(meson.get_compiler('c'), '-m68000', '-print-libgcc-file-nam
 srcs = files(
   'src/main.c', 'src/take.c', 'src/report.c',
   'src/t_beam.c', 'src/t_copper.c', 'src/t_blitter.c', 'src/t_cia.c',
-  'src/t_collide.c', 'src/visual.c', 'src/irq.c', 'src/t_irq.c', 'src/t_sprite.c', 'src/t_disk.c', 'src/t_ddf.c', 'src/t_diw.c', 'src/t_aga.c')
+  'src/t_collide.c', 'src/visual.c', 'src/irq.c', 'src/t_irq.c', 'src/t_sprite.c', 'src/t_disk.c', 'src/t_ddf.c', 'src/t_diw.c', 'src/t_aga.c', 'src/trap.c', 'src/lib64.c')
 
 # -m68000 so the one disk runs on every Amiga; -fomit-frame-pointer
 # because the library calls need a6.
@@ -48,3 +48,6 @@ custom_target('acct.adf',
   command: [ python, files('tools/mkadf.py'), '@OUTPUT@', 'acct',
              '@INPUT0@=acct', '@INPUT1@=s/startup-sequence' ],
   build_by_default: true)
+
+test('no 68060-unimplemented instructions', find_program('tools/check-060.sh'),
+     args: [ acct_elf ])

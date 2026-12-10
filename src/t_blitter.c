@@ -519,7 +519,7 @@ void t_blitter(void)
             wr16(BLTSIZE, (16 << 6) | 16);
             wait_blit();
             uint32_t b1 = beam();
-            long cck = (long)(beam_v(b1) - beam_v(b0)) * 227 + (long)beam_h(b1) - (long)beam_h(b0);
+            long cck = LINES_CCK(beam_v(b1) - beam_v(b0)) + (long)beam_h(b1) - (long)beam_h(b0);
             char nm[32];
             snprintf(nm, sizeof nm, "blit.time.%s", t[i].name);
             meas(nm, "BLTCON0 $%04x%s, 256 words: %ld colour clocks (%ld.%02ld a word)",
@@ -558,7 +558,7 @@ void t_blitter(void)
             wr16(DMACON, DMAF_RASTER);
             wr16(BPLCON0, 0x0200);
             wr16(BPL1MOD, 0); wr16(BPL2MOD, 0);
-            long cck = (long)(beam_v(b1) - beam_v(b0)) * 227 + (long)beam_h(b1) - (long)beam_h(b0);
+            long cck = LINES_CCK(beam_v(b1) - beam_v(b0)) + (long)beam_h(b1) - (long)beam_h(b0);
             char nm[32];
             snprintf(nm, sizeof nm, "blit.time.%s", d[i].name);
             meas(nm, "A to D, 256 words, with %s fetching: %ld colour clocks (%ld.%02ld a word)",
@@ -583,11 +583,11 @@ void t_blitter(void)
             wr16(BLTSIZE, (uint16_t)((64 << 6) | 16));    /* 1024 words, about 20 lines */
             uint32_t t0 = beam();
             long n = 0;
-            while (rd16(DMACONR) & DMAF_BBUSY)
+            while ((rd16(DMACONR) & DMAF_BBUSY) && n < POLL_LIMIT)
                 n++;
             uint32_t t1 = beam();
-            long cc = (long)(beam_v(t1) - beam_v(t0)) * 227 + (long)beam_h(t1) - (long)beam_h(t0);
-            got[k] = cc > 0 ? n * 227 / cc : -1;      /* polls a line */
+            long cc = LINES_CCK(beam_v(t1) - beam_v(t0)) + (long)beam_h(t1) - (long)beam_h(t0);
+            got[k] = cc > 0 ? LINES_CCK(n) / cc : -1;      /* polls a line */
             wait_blit();
         }
         wr16(DMACON, DMAF_BLITHOG);

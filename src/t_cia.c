@@ -5,14 +5,14 @@
 #include "acct.h"
 
 /* The colour clocks from a to b, b later, both in the same or the next
- * frame. Lines are taken as 227 colour clocks, which is PAL's and the
- * average of NTSC's two. */
+ * frame. Lines are PAL's 227 colour clocks, or NTSC's 227.5 on average
+ * (they alternate 227 and 228). */
 static long cck_between(uint32_t a, uint32_t b)
 {
     long va = beam_v(a), vb = beam_v(b);
     if (vb < va)
         vb += mach.frame;
-    return (vb - va) * 227 + (long)beam_h(b) - (long)beam_h(a);
+    return LINES_CCK(vb - va) + (long)beam_h(b) - (long)beam_h(a);
 }
 
 /* Reading TODHI latches the counter until TODLO is read. */
@@ -57,8 +57,7 @@ void t_cia(void)
     wait_line(30);
     cia_wr(CIAB_BASE, CIA_TBHI, (uint8_t)(n >> 8));        /* in one-shot mode this starts it */
     uint32_t b0 = beam();
-    while (cia_rd(CIAB_BASE, CIA_CRB) & 1)
-        ;
+    (void)POLL(!(cia_rd(CIAB_BASE, CIA_CRB) & 1), POLL_LIMIT);
     uint32_t b1 = beam();
     cia_wr(CIAB_BASE, CIA_CRB, 0x00);
     long cck = cck_between(b0, b1);
@@ -81,8 +80,7 @@ void t_cia2(void)
         cia_wr(CIAB_BASE, CIA_CRB, 0x40 | 0x08 | 0x01);   /* start B */
         cia_wr(CIAB_BASE, CIA_CRA, 0x11);                 /* load and start A, continuous */
         uint32_t b0 = beam();
-        while (cia_rd(CIAB_BASE, CIA_CRB) & 1)
-            ;
+        (void)POLL(!(cia_rd(CIAB_BASE, CIA_CRB) & 1), POLL_LIMIT);
         uint32_t b1 = beam();
         cia_wr(CIAB_BASE, CIA_CRA, 0x00);
         cia_wr(CIAB_BASE, CIA_CRB, 0x00);
@@ -102,8 +100,7 @@ void t_cia2(void)
         uint32_t u[3];
         uint8_t again = 0;
         for (int k = 0; k < 3; k++) {
-            while (!(cia_rd(CIAB_BASE, CIA_ICR) & 0x01))
-                ;
+            (void)POLL(!(!(cia_rd(CIAB_BASE, CIA_ICR) & 0x01)), POLL_LIMIT);
             u[k] = beam();
             again |= cia_rd(CIAB_BASE, CIA_ICR) & 0x01;   /* just read: clear */
         }
@@ -113,16 +110,14 @@ void t_cia2(void)
         cia_wr(CIAB_BASE, CIA_TALO, (uint8_t)(5000 & 0xFF));
         cia_wr(CIAB_BASE, CIA_TAHI, (uint8_t)(5000 >> 8));
         (void)cia_rd(CIAB_BASE, CIA_ICR);
-        while (!(cia_rd(CIAB_BASE, CIA_ICR) & 0x01))
-            ;
+        (void)POLL(!(!(cia_rd(CIAB_BASE, CIA_ICR) & 0x01)), POLL_LIMIT);
         uint32_t f0 = beam();
         while (cck_between(f0, beam()) < 5001L * 5 / 2)
             ;
         uint8_t early = cia_rd(CIAB_BASE, CIA_ICR) & 0x01;
         cia_wr(CIAB_BASE, CIA_CRA, 0x11);                 /* LOAD while running */
         uint32_t f1 = beam();
-        while (!(cia_rd(CIAB_BASE, CIA_ICR) & 0x01))
-            ;
+        (void)POLL(!(!(cia_rd(CIAB_BASE, CIA_ICR) & 0x01)), POLL_LIMIT);
         uint32_t f2 = beam();
         cia_wr(CIAB_BASE, CIA_CRA, 0x00);
         long fl = cck_between(f1, f2), fw = 5001L * 5;
@@ -151,7 +146,7 @@ void t_cia2(void)
         uint32_t ref = tod(CIAB_BASE);
         uint8_t hi = cia_rd(CIAB_BASE, CIA_TODHI);
         uint32_t w0 = beam();
-        while (cck_between(w0, beam()) < 10L * 227)
+        while (cck_between(w0, beam()) < LINES_CCK(10))
             ;
         uint8_t mid = cia_rd(CIAB_BASE, CIA_TODMID), lo = cia_rd(CIAB_BASE, CIA_TODLO);
         uint32_t held = ((uint32_t)hi << 16) | ((uint32_t)mid << 8) | lo;
@@ -172,7 +167,7 @@ void t_cia2(void)
         uint32_t t0 = tod(CIAB_BASE);
         cia_wr(CIAB_BASE, CIA_TODHI, (uint8_t)(t0 >> 16));
         uint32_t w0 = beam();
-        while (cck_between(w0, beam()) < 10L * 227)
+        while (cck_between(w0, beam()) < LINES_CCK(10))
             ;
         cia_wr(CIAB_BASE, CIA_TODMID, (uint8_t)(t0 >> 8));
         cia_wr(CIAB_BASE, CIA_TODLO, (uint8_t)t0);
@@ -253,7 +248,7 @@ void t_cia2(void)
         for (t = 0; t < 3000000 && !(icr & 0x04); t++)
             icr |= cia_rd(CIAB_BASE, CIA_ICR);
         uint32_t b1 = beam();
-        long lines = cck_between(b0, b1) / 227;
+        long lines = cck_between(b0, b1) * 2 / (mach.pal ? 454 : 455);
         check((icr & 0x04) && lines >= 48 && lines <= 51, "cia.b.alarm",
               "a TOD alarm 50 counts ahead came after %ld lines%s", lines,
               (icr & 0x04) ? "" : " (it never came)");
@@ -265,15 +260,12 @@ void t_cia2(void)
     {
         const unsigned per = 99;
         wr16(SERPER, per);
-        while ((rd16(SERDATR) & 0x3000) != 0x3000)
-            ;
+        (void)POLL(!((rd16(SERDATR) & 0x3000) != 0x3000), POLL_LIMIT);
         wait_line(40);
         uint32_t b0 = beam();
         wr16(SERDAT, 0x0155);
-        while (rd16(SERDATR) & 0x1000)      /* until TSRE drops */
-            ;
-        while (!(rd16(SERDATR) & 0x1000))
-            ;
+        (void)POLL(!(rd16(SERDATR) & 0x1000), POLL_LIMIT);   /* until TSRE drops */
+        (void)POLL(!(!(rd16(SERDATR) & 0x1000)), POLL_LIMIT);
         uint32_t b1 = beam();
         long c = cck_between(b0, b1), bit = per + 1;
         /* a start bit, nine bits of SERDAT (bit 8 the stop bit) -- and
@@ -301,8 +293,7 @@ void t_audio(void)
     wr16(DMACON, DMAF_SETCLR | DMAF_AUD0);
     uint32_t b[3];
     for (int i = 0; i < 3; i++) {
-        while (!(rd16(INTREQR) & INTF_AUD0))
-            ;
+        (void)POLL(!(!(rd16(INTREQR) & INTF_AUD0)), POLL_LIMIT);
         b[i] = beam();
         wr16(INTREQ, INTF_AUD0);
     }
@@ -336,8 +327,7 @@ void t_audio(void)
         int got = 0;
         for (int i = 0; i < 4; i++) {
             long spin = 0;
-            while (!(rd16(INTREQR) & 0x0100) && ++spin < 3000000)
-                ;
+            (void)POLL(!(!(rd16(INTREQR) & 0x0100) && ++spin < 3000000), POLL_LIMIT);
             if (spin >= 3000000) break;
             q[i] = beam();
             wr16(INTREQ, 0x0100);
@@ -368,11 +358,10 @@ void t_audio(void)
         wr16(AUD0PER, 300);
         wr16(INTREQ, INTF_AUD0);
         wr16(DMACON, DMAF_SETCLR | DMAF_AUD0);
-        while (!(rd16(INTREQR) & INTF_AUD0))
-            ;
+        (void)POLL(!(!(rd16(INTREQR) & INTF_AUD0)), POLL_LIMIT);
         wr16(INTREQ, INTF_AUD0);
         uint32_t t0 = beam();
-        while (cck_between(t0, beam()) < 3 * 227)
+        while (cck_between(t0, beam()) < LINES_CCK(3))
             ;
         wr16(DMACON, DMAF_AUD0);
         wrptr(AUD0LC, bb);
@@ -392,9 +381,9 @@ void t_audio(void)
         }
         if (frames < 12) {
             uint32_t got = beam();
-            long pon = (long)beam_v(on) * 227 + (long)beam_h(on);
-            long pgot = (long)beam_v(got) * 227 + (long)beam_h(got);
-            waited = (long)frames * mach.frame * 227 + pgot - pon;
+            long pon = LINES_CCK(beam_v(on)) + (long)beam_h(on);
+            long pgot = LINES_CCK(beam_v(got)) + (long)beam_h(got);
+            waited = LINES_CCK((long)frames * mach.frame) + pgot - pon;
         } else {
             waited = -1;
         }
@@ -422,8 +411,7 @@ void t_audio(void)
         wr16(AUD0DAT, 0);
         for (int k = 0; k < 4; k++) {
             long spin = 0;
-            while (!(rd16(INTREQR) & INTF_AUD0) && ++spin < 2000000)
-                ;
+            (void)POLL(!(!(rd16(INTREQR) & INTF_AUD0) && ++spin < 2000000), POLL_LIMIT);
             if (spin >= 2000000) break;
             t[k] = beam();
             wr16(INTREQ, INTF_AUD0);

@@ -175,7 +175,7 @@ void t_copper(void)
             run_list();
             uint32_t b = when_coper();
             stop();
-            t[k] = b == ~0u ? -1 : (long)beam_v(b) * 227 + (long)beam_h(b);
+            t[k] = b == ~0u ? -1 : LINES_CCK(beam_v(b)) + (long)beam_h(b);
         }
         long d = t[1] - t[0];
         check(t[0] >= 0 && t[1] >= 0 && d >= 200 - 12 && d <= 200 + 12, "copper.speed",
@@ -211,8 +211,8 @@ void t_copper(void)
             stop();
             wait_blit();
             wr16(DMACON, DMAF_BLITTER);
-            long c = coper == ~0u ? -1 : (long)beam_v(coper) * 227 + (long)beam_h(coper);
-            long bl = bdone == ~0u ? -1 : (long)beam_v(bdone) * 227 + (long)beam_h(bdone);
+            long c = coper == ~0u ? -1 : LINES_CCK(beam_v(coper)) + (long)beam_h(coper);
+            long bl = bdone == ~0u ? -1 : LINES_CCK(beam_v(bdone)) + (long)beam_h(bdone);
             if (bfd)
                 check(c >= 0 && beam_v(coper) == 31, "copper.bfd.set",
                       "WAIT with BFD set: COPER at line %u while the blit ran to line %u",

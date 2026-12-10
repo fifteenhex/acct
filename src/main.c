@@ -25,6 +25,7 @@ static void identify(void)
     for (int i = 0; i < 16; i++)
         lisa &= (rd16(DENISEID) & 0xFF) == 0xF8;
     mach.aga = lisa;
+    serial_line("acct: chip IDs read, asking graphics.library");
     mach.chiprevbits = amigaos_chiprevbits();
     /* Kickstart 3.1's graphics.library decides there is a Lisa from 17
      * reads of DENISEID, each after a read of INTENAR, all the same WORD
@@ -51,32 +52,47 @@ static void identify(void)
 
 int main(void)
 {
+    serial_line("acct 0.1 -- Amiga chipset compliance test: started");
+    trap_install();
     printf("acct 0.1 -- Amiga chipset compliance test\n");
+    serial_line("acct: identify");
     identify();
+    serial_line("acct: identified");
+    {
+        char l[96];
+        snprintf(l, sizeof l, "acct: Agnus/Alice ID $%02x (%s), DENISEID $%02x, %s",
+                 mach.agnus_id, mach.pal ? "PAL" : "NTSC", mach.denise_id,
+                 mach.aga ? "AGA" : "not AGA");
+        serial_line(l);
+    }
     if (!chip_alloc(16)) {
         printf("not enough chip RAM\n");
+        trap_remove();
         return 20;
     }
-    printf("running the tests: the screen goes dark for about a minute\n");
+    printf("running the tests: about eight minutes, the background a colour per test;\n"
+           "each result also goes out of the serial port (9600 8N1) as it is made\n");
+    serial_line("acct: taking the machine; a line per test follows");
     if (!take()) {
         printf("graphics.library would not open\n");
+        trap_remove();
         return 20;
     }
-    t_ident();
-    t_beam();
-    t_irq();
-    t_copper();
-    t_blitter();
-    t_cia();
-    t_cia2();
-    t_audio();
-    t_collide();
-    t_sprite();
-    t_ddf();
-    t_diw();
-    t_aga();
-    t_disk();
-    t_input();
+    progress("ident", 1); t_ident();
+    progress("beam", 2); t_beam();
+    progress("irq", 3); t_irq();
+    progress("copper", 4); t_copper();
+    progress("blitter", 5); t_blitter();
+    progress("cia", 6); t_cia();
+    progress("cia2", 7); t_cia2();
+    progress("audio", 8); t_audio();
+    progress("collide", 9); t_collide();
+    progress("sprite", 10); t_sprite();
+    progress("ddf", 11); t_ddf();
+    progress("diw", 12); t_diw();
+    progress("aga", 13); t_aga();
+    progress("disk", 14); t_disk();
+    progress("input", 15); t_input();
     give();
 
     report_print();
@@ -95,5 +111,6 @@ int main(void)
         give();
     }
     printf("done\n");
+    trap_remove();
     return nf ? 5 : 0;
 }
