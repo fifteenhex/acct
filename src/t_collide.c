@@ -130,11 +130,16 @@ static int locate(const struct pf *c)
      * two of them: one covers only half a position, and a playfield
      * pixel in the other half collides at none. */
     const uint16_t fine = c->shift == 2 ? 0xC000 : 0x8000;
-    /* +-224: a real A4000 put a super-hires FMODE 3 pixel outside +-96 */
-    for (int x = base - 224; x <= base + 224 && found == 1000; x += 16) {
+    /* THE COARSE STEP IS THE SPRITE'S WIDTH: sixteen lores pixels, but
+     * on a super-hires screen a sprite's pixels are hires and sixteen of
+     * them are eight lores pixels. Stepping sixteen there searched half
+     * the line -- which is why a real A4000's super-hires FMODE 3 pixel,
+     * at $0E4, "collided nowhere" for four runs. */
+    const int step = c->shift == 2 ? 8 : 16;
+    for (int x = base - 224; x <= base + 224 && found == 1000; x += step) {
         if (!hit((unsigned)x, 0xFFFF))
             continue;
-        for (int f = x; f <= x + 15; f++)
+        for (int f = x; f < x + step; f++)
             if (hit((unsigned)f, fine)) {
                 found = f - base;
                 break;
@@ -143,10 +148,10 @@ static int locate(const struct pf *c)
     /* a solid plane: where it ENDS as well, the same way from the right */
     int last = 1000;
     if (IS_SPAN(c->w) && found != 1000)
-        for (int x = base + 224; x >= base - 224 && last == 1000; x -= 16) {
+        for (int x = base + 224; x >= base - 224 && last == 1000; x -= step) {
             if (!hit((unsigned)x, 0xFFFF))
                 continue;
-            for (int f = x + 15; f >= x; f--)
+            for (int f = x + step - 1; f >= x; f--)
                 if (hit((unsigned)f, fine)) {
                     last = f - base;
                     break;
@@ -236,4 +241,17 @@ void t_collide(void)
         check(o[4] - o[1] == 16, "collide.fm3.scroll",
               "AGA PF1H bit 6 (BPLCON1 $0400) moved an FMODE 3 playfield %+d, +16 expected",
               o[4] - o[1]);
+    /* Against lores FMODE 0, what a real A4000 (Lisa) showed: a wide
+     * fetch puts the playfield exactly where a one-word fetch does, in
+     * every resolution, and super-hires sits twelve lores pixels left. */
+    static const struct { int i, d; const char *name; } rel[] = {
+        { 0, 0, "collide.fm1" }, { 1, 0, "collide.fm3" }, { 2, 0, "collide.hires.fm3" },
+        { 5, 0, "collide.shres.fm3.rel" }, { 9, -12, "collide.shres.fm0.rel" },
+    };
+    if (o_lo != 1000)
+        for (unsigned k = 0; k < sizeof rel / sizeof rel[0]; k++)
+            if (o[rel[k].i] != 1000)
+                check(o[rel[k].i] - o_lo == rel[k].d, rel[k].name,
+                      "%s is at %+d against lores FMODE 0, %+d expected (a real A4000)",
+                      aga[rel[k].i].name, o[rel[k].i] - o_lo, rel[k].d);
 }
