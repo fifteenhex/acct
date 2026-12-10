@@ -11,3 +11,4 @@ run on an emulator or an FPGA with `diff` against these.
 | `a4000-ntsc-lisa-tf4060-20261210d.log` | the same | 5f0a144a (b94e455): shres FMODE 3 pixel not within +-224 |
 | `a4000-ntsc-lisa-tf4060-20261210e.log` | the same | 52e28322 (50111fb): solid-plane extents |
 | `a4000-ntsc-lisa-tf4060-20261210f.log` | the same | 4e9e62aa (5c7a301): first400 spans; the shres pixel is at $0E4 |
+| `a4000-ntsc-lisa-tf4060-20261210g.log` | the same | ebe177a1 (f9d4e96): **121 PASS, 0 FAIL** |
