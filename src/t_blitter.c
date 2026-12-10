@@ -565,5 +565,34 @@ void t_blitter(void)
                  i ? "four hires planes" : "six lores planes", cck, cck / 256, (cck % 256) * 100 / 256);
         }
     }
+    /* BLTPRI ("blitter nasty", DMACON bit 10): with it set the blitter
+     * takes every slot it can use and the CPU waits; clear, the CPU gets
+     * a slot after the blitter has kept it waiting for three. Measured as
+     * the DMACONR polls a line the CPU manages while a long all-channel
+     * blit runs, without and with it. */
+    {
+        long got[2];
+        for (int k = 0; k < 2; k++) {
+            wait_blit();
+            wr16(DMACON, (uint16_t)(k ? (DMAF_SETCLR | DMAF_BLITHOG) : DMAF_BLITHOG));
+            wr16(BLTCON0, 0x0FCA); wr16(BLTCON1, 0);
+            wr16(BLTAFWM, 0xFFFF); wr16(BLTALWM, 0xFFFF);
+            wr16(BLTAMOD, 0); wr16(BLTBMOD, 0); wr16(BLTCMOD, 0); wr16(BLTDMOD, 0);
+            wrptr(BLTAPT, src_a); wrptr(BLTBPT, src_b); wrptr(BLTCPT, src_c); wrptr(BLTDPT, dst);
+            wait_line(30);
+            wr16(BLTSIZE, (uint16_t)((64 << 6) | 16));    /* 1024 words, about 20 lines */
+            uint32_t t0 = beam();
+            long n = 0;
+            while (rd16(DMACONR) & DMAF_BBUSY)
+                n++;
+            uint32_t t1 = beam();
+            long cc = (long)(beam_v(t1) - beam_v(t0)) * 227 + (long)beam_h(t1) - (long)beam_h(t0);
+            got[k] = cc > 0 ? n * 227 / cc : -1;      /* polls a line */
+            wait_blit();
+        }
+        wr16(DMACON, DMAF_BLITHOG);
+        meas("blit.nasty", "CPU DMACONR polls a line during an ABCD blit: %ld without BLTPRI, %ld with",
+             got[0], got[1]);
+    }
     wr16(DMACON, DMAF_BLITTER);
 }
